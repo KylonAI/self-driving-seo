@@ -1,0 +1,89 @@
+{
+  "allowed_hosts": [
+    "example.com",
+    "www.example.com"
+  ],
+  "t2_paths": [
+    "/templates/weekly-seo-audit"
+  ],
+  "weeks": [
+    {
+      "start": "2026-11-09",
+      "end": "2026-11-15",
+      "queries": [
+        {
+          "query": "acme",
+          "clicks": 120,
+          "impressions": 600
+        },
+        {
+          "query": "akme io",
+          "clicks": 3,
+          "impressions": 40
+        },
+        {
+          "query": "multiplayer workspace",
+          "clicks": 2,
+          "impressions": 140
+        },
+        {
+          "query": "automated seo checklist",
+          "clicks": 3,
+          "impressions": 210
+        }
+      ]
+    },
+    {
+      "start": "2026-11-16",
+      "end": "2026-11-22",
+      "queries": [
+        {
+          "query": "acme login",
+          "clicks": 115,
+          "impressions": 590
+        },
+        {
+          "query": "multiplayer workspace",
+          "clicks": 8,
+          "impressions": 320
+        },
+        {
+          "query": "automated seo checklist",
+          "clicks": 7,
+          "impressions": 410
+        },
+        {
+          "query": "team ai workspace",
+          "clicks": 5,
+          "impressions": 190
+        }
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "url": "https://example.com/",
+      "clicks": 120,
+      "impressions": 600,
+      "position": 1.2
+    },
+    {
+      "url": "https://example.com/alternatives/legacy-tool",
+      "clicks": 14,
+      "impressions": 450,
+      "position": 6.5
+    },
+    {
+      "url": "https://example.com/templates/weekly-seo-audit",
+      "clicks": 9,
+      "impressions": 280,
+      "position": 7.1
+    },
+    {
+      "url": "https://example.com/blog/how-to-track-non-brand-seo",
+      "clicks": 11,
+      "impressions": 520,
+      "position": 9.4
+    }
+  ]
+}

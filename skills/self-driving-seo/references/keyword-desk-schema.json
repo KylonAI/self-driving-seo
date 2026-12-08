@@ -1,0 +1,164 @@
+{
+  "name": "SEO Keyword Desk",
+  "version": "1.0.0",
+  "entities": {
+    "keywords": {
+      "fields": [
+        {
+          "id": "query",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "kind",
+          "type": "select",
+          "options": [
+            "brand",
+            "non_brand"
+          ]
+        },
+        {
+          "id": "track",
+          "type": "select",
+          "options": [
+            "track_1",
+            "track_2",
+            "track_3",
+            "track_4"
+          ]
+        },
+        {
+          "id": "status",
+          "type": "select",
+          "options": [
+            "candidate",
+            "targeting",
+            "ranking",
+            "watch",
+            "skipped"
+          ]
+        },
+        {
+          "id": "impressions_28d",
+          "type": "number"
+        },
+        {
+          "id": "clicks_28d",
+          "type": "number"
+        },
+        {
+          "id": "avg_position",
+          "type": "number"
+        },
+        {
+          "id": "target_page",
+          "type": "text"
+        }
+      ]
+    },
+    "actions": {
+      "fields": [
+        {
+          "id": "ref",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "title",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "lane",
+          "type": "select",
+          "options": [
+            "mechanical",
+            "copy_en",
+            "new_page",
+            "outreach"
+          ]
+        },
+        {
+          "id": "status",
+          "type": "select",
+          "options": [
+            "open",
+            "doing",
+            "waiting_publish",
+            "done",
+            "reverted"
+          ]
+        },
+        {
+          "id": "pages",
+          "type": "text"
+        },
+        {
+          "id": "draft_url",
+          "type": "text"
+        },
+        {
+          "id": "shipped_at",
+          "type": "date"
+        },
+        {
+          "id": "watch_until",
+          "type": "date"
+        },
+        {
+          "id": "baseline_clicks_7d",
+          "type": "number"
+        },
+        {
+          "id": "baseline_impr_7d",
+          "type": "number"
+        }
+      ]
+    },
+    "snapshots": {
+      "fields": [
+        {
+          "id": "period_start",
+          "type": "date",
+          "required": true
+        },
+        {
+          "id": "period_end",
+          "type": "date",
+          "required": true
+        },
+        {
+          "id": "grain",
+          "type": "select",
+          "options": [
+            "day",
+            "week"
+          ]
+        },
+        {
+          "id": "target_type",
+          "type": "select",
+          "options": [
+            "site_non_brand",
+            "track_1",
+            "track_2",
+            "track_3",
+            "track_4"
+          ]
+        },
+        {
+          "id": "clicks",
+          "type": "number"
+        },
+        {
+          "id": "impressions",
+          "type": "number"
+        },
+        {
+          "id": "queries_with_clicks",
+          "type": "number"
+        }
+      ]
+    }
+  }
+}

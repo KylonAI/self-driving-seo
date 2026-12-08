@@ -1,0 +1,90 @@
+# Self-driving SEO
+
+An open-source SEO loop run by AI agents, packaged as Skills, scripts, and Automation templates for [Kylon](https://kylon.link/gh-sdseo), Claude Code, or Codex.
+
+See how it runs at Kylon: [kylon.link/gh-sdseo](https://kylon.link/gh-sdseo)
+
+One-click workspace setup in Kylon: [app.kylon.io/launch/seo-geo-audit](https://app.kylon.io/launch/seo-geo-audit)
+
+This is the SEO system we built and run on `kylon.io` (8x non-brand Google Search Console clicks over 4 weeks, Nov 9 to Dec 6, 2026, linear scale, with non-brand queries driving clicks expanding from 9 to 51). People stay in charge of publishing: agents audit Search Console, group fixes into one daily rolling draft, and watch live pages for 14 days after release. A person clicks Publish once.
+
+Nothing in this repository holds customer data, workspace IDs, or API keys. All fixtures and examples use synthetic `example.com` data.
+
+## The four-step loop
+
+1. **Find.** Pull Search Console queries and pages, filter out brand variations, surface position 4 to 15 pages with rising impressions, and log gaps in the SEO Keyword Desk.
+2. **Draft.** Consolidate safe mechanical fixes (title/meta alignment, canonical tags, FAQ/Breadcrumb JSON-LD, internal links) into **one daily rolling draft** instead of piling up dozens of separate PRs.
+3. **You publish.** One human reviews the combined diff and clicks Publish once. Agents never touch `robots.txt`, delete live pages, or ship untested tracking changes.
+4. **Watch.** Automatically inspect every shipped page for 14 days: verify live HTTP 200 and tags, compare post-publish Search Console clicks and impressions against the baseline, and raise a rollback alert if traffic drops.
+
+## Four parallel SEO tracks
+
+To see what actually moves non-brand search instead of mixing everything together, the weekly scoreboard tracks four distinct lanes on the same Search Console numbers:
+
+| Track | Focus | Primary metric |
+| --- | --- | --- |
+| Track 1: Category & competitor | Comparison, alternatives, category landing pages (`/alternatives/`, `/vs/`, category hubs) | Non-brand clicks, impressions, CTR |
+| Track 2: Template & task pages | Actionable workflow/template pages that match job-to-be-done searches | Live pages, organic clicks, template launches |
+| Track 3: Named elsewhere | Third-party citations, referring domains, AI answer engine visibility | AI answer visibility, referring domains, DR |
+| Track 4: Pages already ranking | Existing pages sitting at average Google position 4 to 15 | Clicks, impressions, CTR lift after auto-fixes |
+
+## Repository layout
+
+| Path | What it contains |
+| --- | --- |
+| [skills/self-driving-seo](skills/self-driving-seo/) | Installable Agent Skill (`SKILL.md`), four-track rules, and portable SEO Keyword Desk schema |
+| [scripts/weekly_scoreboard.py](scripts/weekly_scoreboard.py) | Parameterized Python script that filters brand queries, classifies Tracks 1/2/4, and computes 4-week non-brand multipliers from Search Console data |
+| [scripts/watch_guardrail.py](scripts/watch_guardrail.py) | 14-day post-publish live page verifier (HTTP 200, title, meta description, canonical, JSON-LD) and traffic regression detector |
+| [automations](automations/) | Portable Automation templates for the daily rolling auto-fix draft and the weekly four-track scoreboard |
+| [tests/test_seo_engine.py](tests/test_seo_engine.py) | Runnable unit test suite covering brand filtering, linear curve math, track classification, and regression alerts |
+
+Related open-source modules from Kylon:
+- [KylonAI/self-driving-growth/search-and-ai-answers](https://github.com/KylonAI/self-driving-growth/tree/main/search-and-ai-answers): daily IndexNow sitemap push, site health monitoring, and competitor keyword planning
+- [KylonAI/self-driving-business/seo-geo-audit](https://github.com/KylonAI/self-driving-business/tree/main/seo-geo-audit): weekly SEO and AI answer engine audit
+- [KylonAI/self-driving-crm](https://github.com/KylonAI/self-driving-crm): self-updating CRM built on the same Skills pattern
+
+## Quick start
+
+### Option 1: Install as a Skill in Kylon, Claude Code, or Codex
+
+1. Copy `skills/self-driving-seo` into your agent skills folder (or install it in a Kylon workspace).
+2. Point your agent at the skill and give it your domain, brand regex (including misspellings), and Search Console export or connection.
+3. Review the proposed Keyword Desk schema and Automation schedules before enabling them.
+
+### Option 2: Run the Python scripts locally
+
+Requires Python 3.10+ (standard library only, zero third-party packages required):
+
+```bash
+# Run the test suite
+python3 -m unittest discover -s tests -v
+
+# Compute a multi-week non-brand linear curve from weekly Search Console JSON exports
+python3 scripts/weekly_scoreboard.py \
+  --brand-regex "acme|akme" \
+  --weeks tests/fixtures/weeks_sample.json
+
+# Run a 14-day regression check on shipped pages
+python3 scripts/watch_guardrail.py \
+  --baseline tests/fixtures/watch_sample.json \
+  --dry-run
+```
+
+## Guardrails built in
+
+- **One daily rolling draft**: never opens multiple parallel auto-fix drafts for the same site.
+- **Human-gated publish**: agents build, verify, and preview; a person clicks Publish.
+- **No silent zeroes**: if Search Console or a live fetch fails, scripts return `ok: false` with the error rather than writing `0`.
+- **Real user data before speed edits**: never defer analytics or ad pixels to chase synthetic lab scores without checking Chrome User Experience Report (CrUX) field metrics first.
+
+## What has been tested
+
+| Component | How it was verified | Result |
+| --- | --- | --- |
+| `scripts/weekly_scoreboard.py` | Unit tests in `tests/test_seo_engine.py` on synthetic `example.com` Search Console fixtures (brand regex filtering, linear week-over-week multipliers, Track 1/2/4 classification) + CLI smoke run | Pass |
+| `scripts/watch_guardrail.py` | Unit tests for HTML tag & JSON-LD syntax extraction (`<title>`, `<meta name="description">`, canonical, JSON-LD) and click/impression regression alerting + `--dry-run` CLI smoke run | Pass |
+| `automations/*.md` & `skills/self-driving-seo` | Adapted from the live Kylon production automations with all workspace IDs, domains, and keys parameterized | Template only (not executed live from this fresh repo) |
+
+## License
+
+[MIT](LICENSE)

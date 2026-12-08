@@ -1,0 +1,22 @@
+{
+  "watch_items": [
+    {
+      "ref": "ACT-101",
+      "url": "https://example.com/blog/how-to-track-non-brand-seo",
+      "expected_title": "non-brand SEO",
+      "baseline_clicks_7d": 20,
+      "current_clicks_7d": 28,
+      "baseline_impr_7d": 600,
+      "current_impr_7d": 790
+    },
+    {
+      "ref": "ACT-102",
+      "url": "https://example.com/alternatives/legacy-tool",
+      "expected_title": "Legacy Tool Alternative",
+      "baseline_clicks_7d": 40,
+      "current_clicks_7d": 22,
+      "baseline_impr_7d": 1200,
+      "current_impr_7d": 810
+    }
+  ]
+}
