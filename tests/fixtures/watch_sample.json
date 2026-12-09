@@ -17,6 +17,15 @@
       "current_clicks_7d": 22,
       "baseline_impr_7d": 1200,
       "current_impr_7d": 810
+    },
+    {
+      "ref": "ACT-103",
+      "url": "https://example.com/templates/weekly-seo-audit",
+      "expected_title": "Weekly SEO Audit",
+      "baseline_clicks_7d": 40,
+      "current_clicks_7d": null,
+      "baseline_impr_7d": 200,
+      "current_impr_7d": null
     }
   ]
 }

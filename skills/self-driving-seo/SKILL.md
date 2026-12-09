@@ -12,7 +12,7 @@ Use this skill to stand up a human-in-the-loop SEO system for a website using Go
 1. **Separate brand from non-brand.** Always maintain an explicit brand regex covering the company name, domain, common typos, and founder/product names so non-brand numbers stay honest.
 2. **One daily rolling draft.** Bundle all safe mechanical and copy updates into a single open draft per day so the human owner reviews once and clicks Publish once.
 3. **Hard human boundaries.** Never modify `robots.txt`, delete live URLs, alter localized copy owned by another editor, or defer analytics/ad tracking scripts without explicit human approval and real-user CrUX verification.
-4. **Never write silent zeroes.** Any failed data source must surface `ok: false` with its error reason.
+4. **Never write silent zeroes.** Missing Search Console counts or incomplete post-publish windows (Google Search Console lags 2 to 3 days) report `waiting_for_data` rather than `0`, while failed data sources return `ok: false` with their error reason. Confirmed `0` counts on a complete window still trigger regression alerts.
 5. **14-day post-publish watch.** Every shipped batch logs its live date, target pages, and baseline clicks/impressions, then runs automated daily tag and traffic checks for 14 days.
 
 ## Setup sequence
