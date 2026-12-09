@@ -18,4 +18,5 @@
    - Present the single rolling draft link so the human owner reviews once and clicks Publish once.
 5. **Run 14-day watch on recently shipped fixes.**
    - Execute `scripts/watch_guardrail.py` against every action shipped in the last 14 days.
-   - If a live tag broke or Search Console clicks/impressions dropped more than 25% vs baseline, post an alert card offering `Revert` or `Keep watching`.
+   - Keep live HTTP 200 and HTML tag checks running every day from day 1, but account for the 2 to 3 day Google Search Console reporting lag: while current Search Console counts are missing or the post-publish traffic window is incomplete, report `waiting_for_data` instead of coercing missing values to `0`.
+   - If a live tag broke or finalized Search Console clicks/impressions (including confirmed zeros on a complete window) dropped more than 25% vs baseline, post an alert card offering `Revert` or `Keep watching`.

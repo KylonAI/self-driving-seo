@@ -74,7 +74,7 @@ python3 scripts/watch_guardrail.py \
 
 - **One daily rolling draft**: never opens multiple parallel auto-fix drafts for the same site.
 - **Human-gated publish**: agents build, verify, and preview; a person clicks Publish.
-- **No silent zeroes**: if Search Console or a live fetch fails, scripts return `ok: false` with the error rather than writing `0`.
+- **No silent zeroes**: missing Search Console counts or incomplete post-publish traffic windows (accounting for Google's 2 to 3 day reporting lag) report `waiting_for_data` while live page checks keep running; confirmed zeros on a complete window still trigger rollback alerts, and failed fetches return `ok: false` with the error rather than writing `0`.
 - **Real user data before speed edits**: never defer analytics or ad pixels to chase synthetic lab scores without checking Chrome User Experience Report (CrUX) field metrics first.
 
 ## What has been tested
@@ -82,7 +82,7 @@ python3 scripts/watch_guardrail.py \
 | Component | How it was verified | Result |
 | --- | --- | --- |
 | `scripts/weekly_scoreboard.py` | Unit tests in `tests/test_seo_engine.py` on synthetic `example.com` Search Console fixtures (brand regex filtering, linear week-over-week multipliers, Track 1/2/4 classification) + CLI smoke run | Pass |
-| `scripts/watch_guardrail.py` | Unit tests for HTML tag & JSON-LD syntax extraction (`<title>`, `<meta name="description">`, canonical, JSON-LD) and click/impression regression alerting + `--dry-run` CLI smoke run | Pass |
+| `scripts/watch_guardrail.py` | Unit tests for HTML tag & JSON-LD syntax extraction (`<title>`, `<meta name="description">`, canonical, JSON-LD), missing/incomplete Search Console window handling (`waiting_for_data` vs confirmed-zero rollback alerts and `data_error`), and `--dry-run` CLI smoke run | Pass |
 | `automations/*.md` & `skills/self-driving-seo` | Adapted from the live Kylon production automations with all workspace IDs, domains, and keys parameterized | Template only (not executed live from this fresh repo) |
 
 ## License
