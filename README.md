@@ -78,6 +78,8 @@ What Google gives you through the API:
 - Clicks, impressions and CTR for AI Overviews and AI Mode, grouped by page, country, device or date (or not grouped at all). Data starts on 2026-05-18.
 - No query breakdown and no position. So AI numbers include brand searches and can't be split into brand and non-brand. Every AI block says so (`includes_brand_searches`, and a note on the trend and AI tracks).
 - No rows for a window means the site had no AI impressions. The scripts report that as a real zero with a note. A failed request is reported as `data_error`, never as zero.
+- AI rows never carry `position`. If they do, the request ran without the AI scope (some API connectors drop fields they don't know) and you are looking at overall numbers. The scoreboard rejects such rows as `data_error` instead of reporting overall traffic as AI traffic.
+- Google rejects `scope: generativeAi` with a 400 when you group or filter by `query`, use `searchAppearance` or `brandedClassification`, or ask for `type: image`. Pass Google's error through as `{"ok": false, "error": "..."}`.
 
 What it does not give you: the AI query groups and "impression share" per query group in the Search Console generative AI report ([announcement](https://developers.google.com/search/blog/2026/12/search-generative-ai-insights)). Those are only in the UI, so they are not in this repo. Instead the scoreboard computes AI impressions as a share of the site's total impressions for the same week.
 

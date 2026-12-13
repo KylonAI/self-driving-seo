@@ -114,6 +114,26 @@ class TestAiSearchScoreboard(unittest.TestCase):
         self.assertEqual(trend["latest_week"]["status"], "data_error")
         self.assertIn("week 2: ai failed: quota", res["ai_errors"])
 
+    def test_rows_with_position_mean_the_ai_scope_was_dropped(self) -> None:
+        # A connector that drops "scope" returns overall rows, which carry position.
+        # Those must never be read as AI numbers.
+        week = {"start": "2026-11-09", "end": "2026-11-15"}
+        totals = {"responseAggregationType": "byProperty",
+                  "rows": [{"clicks": 3045, "impressions": 64929, "ctr": 0.0469, "position": 7.6}]}
+        res = summarize_ai_week({**week, "ai_totals": totals})
+        self.assertEqual(res["status"], "data_error")
+        self.assertIn("without the AI scope", res["error"])
+        pages = {"responseAggregationType": "byPage",
+                 "rows": [{"keys": ["https://example.com/"], "clicks": 9, "impressions": 90, "position": 3.1}]}
+        res = summarize_ai_week({**week, "ai": pages})
+        self.assertEqual(res["status"], "data_error")
+        self.assertIn("ai row 0 has position", res["error"])
+        # Site totals are overall data and keep their position
+        ok = summarize_ai_week({**week, "ai_totals": {"clicks": 5, "impressions": 100},
+                                "site_totals": totals})
+        self.assertEqual(ok["status"], "ok")
+        self.assertEqual(ok["ai_share_of_site_impressions_pct"], 0.2)
+
     def test_no_rows_is_a_real_zero_and_old_windows_are_unavailable(self) -> None:
         empty = summarize_ai_week({"start": "2026-11-09", "end": "2026-11-15", "ai": {"ok": True, "rows": []}})
         self.assertEqual(empty["status"], "ok")

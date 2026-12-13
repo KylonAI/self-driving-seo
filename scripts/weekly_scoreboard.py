@@ -108,12 +108,24 @@ def _response_rows(source: Any, label: str) -> list[Any]:
     return rows
 
 
+SCOPE_IGNORED_HINT = (
+    "Google returns no position for scope=generativeAi, so a row with position means the "
+    "request ran without the AI scope (some connectors drop the field) and these are overall numbers"
+)
+
+
+def _reject_position(row: dict[str, Any], label: str, i: int) -> None:
+    if "position" in row:
+        raise ValueError(f"{label} row {i} has position: {SCOPE_IGNORED_HINT}")
+
+
 def _ai_rows(source: Any, label: str) -> list[dict[str, Any]]:
     """Page-level rows: raw Search Analytics rows (keys[0] = page URL) or simplified {url, clicks, impressions}."""
     out = []
     for i, row in enumerate(_response_rows(source, label)):
         if not isinstance(row, dict):
             raise ValueError(f"{label} row {i} must be an object")
+        _reject_position(row, label, i)
         url = row.get("url")
         if url is None:
             keys = row.get("keys")
@@ -131,7 +143,9 @@ def _ai_rows(source: Any, label: str) -> list[dict[str, Any]]:
     return out
 
 
-def _totals(source: Any, label: str, require_impressions: bool = False) -> dict[str, float]:
+def _totals(
+    source: Any, label: str, require_impressions: bool = False, ai_scope: bool = False
+) -> dict[str, float]:
     """Property-level totals from a query with no dimensions.
 
     Accepts {"clicks": N, "impressions": N}, a raw response whose single row has no keys,
@@ -152,6 +166,8 @@ def _totals(source: Any, label: str, require_impressions: bool = False) -> dict[
             raise ValueError(f"{label} row {i} must be an object")
         if row.get("keys"):
             raise ValueError(f"{label} must come from a query with no dimensions, row {i} has keys")
+        if ai_scope:
+            _reject_position(row, label, i)
         clicks += _non_negative_number(row.get("clicks", 0), f"{label} clicks")
         impressions += _non_negative_number(row.get("impressions", 0), f"{label} impressions")
     return {"clicks": clicks, "impressions": impressions}
@@ -185,7 +201,7 @@ def summarize_ai_week(block: dict[str, Any], allowed_hosts: set[str] | None = No
 
     try:
         rows = _ai_rows(block["ai"], "ai") if "ai" in block else []
-        totals = _totals(block["ai_totals"], "ai_totals") if "ai_totals" in block else None
+        totals = _totals(block["ai_totals"], "ai_totals", ai_scope=True) if "ai_totals" in block else None
     except ValueError as e:
         return {"status": "data_error", "error": str(e)}
 
