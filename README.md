@@ -70,6 +70,27 @@ python3 scripts/watch_guardrail.py \
   --dry-run
 ```
 
+## AI search numbers (AI Overviews and AI Mode)
+
+Since December 2026 the Search Console API can return your traffic from Google's AI Overviews and AI Mode on their own. Add `"scope": "generativeAi"` to a `searchanalytics.query` request ([announcement](https://developers.google.com/search/blog/2026/12/search-console-api-ai-platforms), [API reference](https://developers.google.com/webmaster-tools/v1/searchanalytics/query)). Both scripts read these numbers when you pass them and behave exactly as before when you don't.
+
+What Google gives you through the API:
+- Clicks, impressions and CTR for AI Overviews and AI Mode, by page, country, device and date. Data starts on 2026-05-18.
+- No query breakdown and no position. So AI numbers include brand searches and can't be split into brand and non-brand. The scoreboard says so next to every AI number.
+- No rows for a window means the site had no AI impressions. The scripts report that as a real zero with a note. A failed request is reported as `data_error`, never as zero.
+
+What it does not give you: the "AI impression share" bands in the Search Console Insights report ([help page](https://support.google.com/webmasters/answer/16984139)). Those are only in the UI, so they are not in this repo. Instead the scoreboard computes AI impressions as a share of the site's total impressions for the same week.
+
+Request for one week, page level:
+
+```json
+{"startDate": "2026-12-01", "endDate": "2026-12-07", "type": "web", "scope": "generativeAi", "dimensions": ["page"], "rowLimit": 25000}
+```
+
+Where the numbers go:
+- `scripts/weekly_scoreboard.py`: put the rows in each week as `"ai"` (a list of rows, raw API rows are fine, or `{"ok": false, "error": "..."}` when the request failed) and the site's overall totals as `"site_totals": {"clicks": N, "impressions": N}`. Each week then gets an `ai_search` block (AI clicks, impressions, CTR, share of site impressions, top AI pages) and the output gets an `ai_search_trend`. A top-level `"ai_pages"` list adds `tracks_ai`, the same four-track split for AI traffic. Track 4 uses the position from the overall `pages` rows, since AI rows have none.
+- `scripts/watch_guardrail.py`: add `baseline_ai_clicks_7d`, `current_ai_clicks_7d`, `baseline_ai_impr_7d`, `current_ai_impr_7d` (or `ai_gsc_error`) to a watch item and it gets an `ai_traffic_check` with the same window, lag and 25% drop rule as the main traffic check. Alerts start with "AI ". A failed AI request makes the run `ok: false`.
+
 ## Guardrails built in
 
 - **One daily rolling draft**: never opens multiple parallel auto-fix drafts for the same site.
@@ -81,8 +102,8 @@ python3 scripts/watch_guardrail.py \
 
 | Component | How it was verified | Result |
 | --- | --- | --- |
-| `scripts/weekly_scoreboard.py` | Unit tests in `tests/test_seo_engine.py` on synthetic `example.com` Search Console fixtures (brand regex filtering, linear week-over-week multipliers, Track 1/2/4 classification) + CLI smoke run | Pass |
-| `scripts/watch_guardrail.py` | Unit tests for HTML tag & JSON-LD syntax extraction (`<title>`, `<meta name="description">`, canonical, JSON-LD), missing/incomplete Search Console window handling (`waiting_for_data` vs confirmed-zero rollback alerts and `data_error`), and `--dry-run` CLI smoke run | Pass |
+| `scripts/weekly_scoreboard.py` | Unit tests in `tests/test_seo_engine.py` on synthetic `example.com` Search Console fixtures (brand regex filtering, linear week-over-week multipliers, Track 1/2/4 classification) + CLI smoke run. AI search numbers tested in `tests/test_ai_search.py` (weekly totals, share, trend, AI tracks, host filter, failed or malformed sources, empty windows, dates before 2026-05-18) | Pass on fixtures. Not yet run against a live Search Console property with `scope=generativeAi` |
+| `scripts/watch_guardrail.py` | Unit tests for HTML tag & JSON-LD syntax extraction (`<title>`, `<meta name="description">`, canonical, JSON-LD), missing/incomplete Search Console window handling (`waiting_for_data` vs confirmed-zero rollback alerts and `data_error`), and `--dry-run` CLI smoke run. AI traffic check tested for drops, missing counts, failed AI requests and window lag | Pass |
 | `automations/*.md` & `skills/self-driving-seo` | Adapted from the live Kylon production automations with all workspace IDs, domains, and keys parameterized | Template only (not executed live from this fresh repo) |
 
 ## License

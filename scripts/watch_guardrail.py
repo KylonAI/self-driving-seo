@@ -2,7 +2,9 @@
 """14-day post-publish SEO watch & regression guardrail.
 
 Checks live HTML SEO tags (HTTP 200, title, meta description, canonical, valid JSON-LD)
-and compares post-publish Search Console clicks/impressions against baseline.
+and compares post-publish Search Console clicks/impressions against baseline. When a watch
+item carries generative AI counts (Search Console scope=generativeAi), the same check runs
+separately on AI Overviews / AI Mode clicks and impressions.
 """
 from __future__ import annotations
 
@@ -300,6 +302,49 @@ def _extract_error_message(item: dict[str, Any]) -> str | None:
     return None
 
 
+AI_FIELDS = (
+    "baseline_ai_clicks_7d",
+    "current_ai_clicks_7d",
+    "baseline_ai_impr_7d",
+    "current_ai_impr_7d",
+    "ai_gsc_error",
+)
+
+
+def _ai_traffic_check(
+    item: dict[str, Any],
+    *,
+    drop_threshold_pct: float,
+    required_days: int,
+    lag_days: int,
+    as_of: str | None,
+) -> dict[str, Any]:
+    """Regression check on generative AI clicks/impressions. Items without AI fields are not tracked."""
+    if not any(k in item for k in AI_FIELDS):
+        return {"status": "not_tracked"}
+    err = item.get("ai_gsc_error")
+    if err is not None and (not isinstance(err, str) or err.strip()):
+        return _data_error_result(str(err).strip())
+    try:
+        res = evaluate_regression(
+            baseline_clicks=item.get("baseline_ai_clicks_7d"),
+            current_clicks=item.get("current_ai_clicks_7d"),
+            baseline_impressions=item.get("baseline_ai_impr_7d"),
+            current_impressions=item.get("current_ai_impr_7d"),
+            drop_threshold_pct=drop_threshold_pct,
+            window_complete=item.get("window_complete"),
+            current_window_days=item.get("current_window_days"),
+            required_window_days=required_days,
+            shipped_at=item.get("shipped_at"),
+            as_of=as_of,
+            gsc_lag_days=lag_days,
+        )
+    except ValueError as e:
+        return _data_error_result(f"AI counts: {e}")
+    res["alerts"] = [f"AI {a}" for a in res["alerts"]]
+    return res
+
+
 def evaluate_watch_item(
     item: Any,
     *,
@@ -330,20 +375,29 @@ def evaluate_watch_item(
         else:
             live_check = {"status": status, **inspect_html(body, item.get("expected_title"))}
 
+    window_error: str | None = None
+    required_days = window_days
+    lag_days = gsc_lag_days
+    item_as_of = item.get("as_of")
+    resolved_as_of = item_as_of if item_as_of is not None else as_of
+    try:
+        item_window_days = _parse_optional_non_negative_int(item.get("window_days"), "window_days")
+        required_days = window_days if item_window_days is None else item_window_days
+        item_lag_days = _parse_optional_non_negative_int(item.get("gsc_lag_days"), "gsc_lag_days")
+        lag_days = gsc_lag_days if item_lag_days is None else item_lag_days
+    except ValueError as e:
+        window_error = str(e)
+
     try:
         traffic_ok = _parse_optional_bool(item.get("traffic_ok"), "traffic_ok")
         gsc_ok = _parse_optional_bool(item.get("gsc_ok"), "gsc_ok")
         err_msg = _extract_error_message(item)
         if traffic_ok is False or gsc_ok is False or err_msg is not None:
             reg = _data_error_result(err_msg or "Search Console fetch failed")
+        elif window_error is not None:
+            reg = _data_error_result(window_error)
         else:
-            item_window_days = _parse_optional_non_negative_int(item.get("window_days"), "window_days")
-            required_days = window_days if item_window_days is None else item_window_days
-            item_lag_days = _parse_optional_non_negative_int(item.get("gsc_lag_days"), "gsc_lag_days")
-            lag_days = gsc_lag_days if item_lag_days is None else item_lag_days
             shipped_at = item.get("shipped_at")
-            item_as_of = item.get("as_of")
-            resolved_as_of = item_as_of if item_as_of is not None else as_of
             reg = evaluate_regression(
                 baseline_clicks=item.get("baseline_clicks_7d"),
                 current_clicks=item.get("current_clicks_7d"),
@@ -360,12 +414,24 @@ def evaluate_watch_item(
     except ValueError as e:
         reg = _data_error_result(str(e))
 
-    return {
+    result = {
         "ref": item.get("ref"),
         "url": url,
         "live_check": live_check,
         "traffic_check": reg,
     }
+    ai_check = _data_error_result(window_error) if window_error is not None else _ai_traffic_check(
+        item,
+        drop_threshold_pct=drop_threshold_pct,
+        required_days=required_days,
+        lag_days=lag_days,
+        as_of=resolved_as_of,
+    )
+    if ai_check.get("status") != "not_tracked" and (
+        window_error is None or any(k in item for k in AI_FIELDS)
+    ):
+        result["ai_traffic_check"] = ai_check
+    return result
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -431,7 +497,11 @@ def main(argv: list[str] | None = None) -> int:
     ]
 
     all_live_ok = all(r["live_check"].get("ok", True) for r in results)
-    all_traffic_valid = all(r["traffic_check"].get("status") != "data_error" for r in results)
+    all_traffic_valid = all(
+        r["traffic_check"].get("status") != "data_error"
+        and (r.get("ai_traffic_check") or {}).get("status") != "data_error"
+        for r in results
+    )
     overall_ok = all_live_ok and all_traffic_valid
     print(json.dumps({"ok": overall_ok, "checked": len(results), "results": results}, indent=2))
     return 0 if overall_ok else 1

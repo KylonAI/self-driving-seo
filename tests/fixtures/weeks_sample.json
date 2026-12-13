@@ -31,7 +31,26 @@
           "clicks": 3,
           "impressions": 210
         }
-      ]
+      ],
+      "site_totals": {
+        "clicks": 128,
+        "impressions": 990
+      },
+      "ai": {
+        "ok": true,
+        "rows": [
+          {
+            "url": "https://example.com/blog/how-to-track-non-brand-seo",
+            "clicks": 2,
+            "impressions": 300
+          },
+          {
+            "url": "https://example.com/alternatives/legacy-tool",
+            "clicks": 1,
+            "impressions": 100
+          }
+        ]
+      }
     },
     {
       "start": "2026-11-16",
@@ -57,7 +76,48 @@
           "clicks": 5,
           "impressions": 190
         }
-      ]
+      ],
+      "site_totals": {
+        "clicks": 135,
+        "impressions": 1510
+      },
+      "ai": {
+        "ok": true,
+        "rows": [
+          {
+            "keys": [
+              "https://example.com/blog/how-to-track-non-brand-seo"
+            ],
+            "clicks": 5,
+            "impressions": 500,
+            "ctr": 0.01
+          },
+          {
+            "keys": [
+              "https://example.com/alternatives/legacy-tool"
+            ],
+            "clicks": 3,
+            "impressions": 250,
+            "ctr": 0.012
+          },
+          {
+            "keys": [
+              "https://example.com/templates/weekly-seo-audit"
+            ],
+            "clicks": 1,
+            "impressions": 50,
+            "ctr": 0.02
+          },
+          {
+            "keys": [
+              "https://other-site.example/page"
+            ],
+            "clicks": 9,
+            "impressions": 900,
+            "ctr": 0.01
+          }
+        ]
+      }
     }
   ],
   "pages": [
@@ -85,5 +145,42 @@
       "impressions": 520,
       "position": 9.4
     }
-  ]
+  ],
+  "ai_pages": {
+    "ok": true,
+    "rows": [
+      {
+        "keys": [
+          "https://example.com/blog/how-to-track-non-brand-seo"
+        ],
+        "clicks": 5,
+        "impressions": 500,
+        "ctr": 0.01
+      },
+      {
+        "keys": [
+          "https://example.com/alternatives/legacy-tool"
+        ],
+        "clicks": 3,
+        "impressions": 250,
+        "ctr": 0.012
+      },
+      {
+        "keys": [
+          "https://example.com/templates/weekly-seo-audit"
+        ],
+        "clicks": 1,
+        "impressions": 50,
+        "ctr": 0.02
+      },
+      {
+        "keys": [
+          "https://other-site.example/page"
+        ],
+        "clicks": 9,
+        "impressions": 900,
+        "ctr": 0.01
+      }
+    ]
+  }
 }
