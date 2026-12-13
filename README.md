@@ -93,6 +93,8 @@ Run three queries per week:
 2. AI pages (`ai`, and `ai_pages` for the track split). Only used for top pages and tracks. The API returns top rows only, so page through with `startRow` until a call returns fewer than `rowLimit` rows.
 3. Site totals for the same window, no dimensions (`site_totals`), for the AI share.
 
+Totals and share cover the whole Search Console property. `allowed_hosts` filters only the page rows (top pages and tracks), so on a domain property with several hosts the totals can be larger than the pages listed.
+
 The examples use `type: web`. AI traffic from image and Lens searches is reported under `webMultimodal`; run the same queries with that type if it matters for your site.
 
 Where the numbers go:

@@ -72,6 +72,9 @@ class TestAiSearchScoreboard(unittest.TestCase):
         self.assertNotIn("ai_clicks", failed)
 
         for bad in (
+            {"ok": True},
+            {},
+            {"ok": True, "data": {"rows": [{"url": "https://example.com/a", "clicks": 5, "impressions": 9}]}},
             {"ok": True, "rows": "not a list"},
             {"ok": True, "rows": [{"keys": [], "clicks": 1, "impressions": 2}]},
             {"ok": True, "rows": [{"url": "https://example.com/a", "clicks": -1, "impressions": 2}]},
@@ -84,8 +87,18 @@ class TestAiSearchScoreboard(unittest.TestCase):
             {"end": "2026-11-15", "ai_totals": {"clicks": 0, "impressions": 0}, "site_totals": {"impressions": "lots"}}
         )
         self.assertEqual(bad_totals["share_status"], "data_error")
-        bad_ai_totals = summarize_ai_week({"end": "2026-11-15", "ai_totals": {"clicks": -1, "impressions": 0}})
-        self.assertEqual(bad_ai_totals["status"], "data_error")
+        for bad_ai_totals in (
+            {"clicks": -1, "impressions": 0},
+            {"error": "quota exceeded", "clicks": 0, "impressions": 0},
+            {},
+        ):
+            res = summarize_ai_week({"end": "2026-11-15", "ai_totals": bad_ai_totals})
+            self.assertEqual(res["status"], "data_error", bad_ai_totals)
+        no_impr = summarize_ai_week(
+            {"end": "2026-11-15", "ai_totals": {"clicks": 1, "impressions": 100}, "site_totals": {"clicks": 128}}
+        )
+        self.assertEqual(no_impr["share_status"], "data_error")
+        self.assertIn("no impressions", no_impr["share_error"])
 
     def test_failed_week_keeps_curve_and_trend_skips_it(self) -> None:
         data = load_weeks()
@@ -282,6 +295,12 @@ class TestAiSearchReviewFixes(unittest.TestCase):
         self.assertEqual(failed["status"], "ok")
         self.assertEqual(failed["share_status"], "data_error")
         self.assertIn("quota", failed["share_error"])
+        curve = compute_linear_curve(
+            [{"end": "2026-11-15", "queries": [], "ai_totals": {"clicks": 1, "impressions": 10},
+              "site_totals": {"ok": False, "error": "quota"}}],
+            BRAND,
+        )
+        self.assertEqual(curve["ai_errors"], ["week 1: share: site_totals failed: quota"])
 
         keyed = summarize_ai_week({
             "end": "2026-11-15",

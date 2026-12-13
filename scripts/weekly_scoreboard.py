@@ -83,8 +83,9 @@ def _parse_day(value: Any, field_name: str) -> date | None:
 def _response_rows(source: Any, label: str) -> list[Any]:
     """Return the row list from a list, a raw Search Analytics response, or {"ok", "rows", "error"}.
 
-    Google omits `rows` entirely when nothing matched, so an object with no `rows`, no error
-    and no `ok: false` is an empty result, not a failure. A failed source raises ValueError.
+    Google omits `rows` entirely when nothing matched, so a raw response (it always carries
+    `responseAggregationType`) with no `rows` is an empty result. Any other object without
+    `rows` is malformed and raises, as does a failed source, so nothing turns into a silent zero.
     """
     if isinstance(source, list):
         return source
@@ -95,7 +96,12 @@ def _response_rows(source: Any, label: str) -> list[Any]:
         reason = err if isinstance(err, str) else (json.dumps(err) if err else "unknown error")
         raise ValueError(f"{label} failed: {reason}")
     if "rows" not in source:
-        return []
+        if "responseAggregationType" in source:
+            return []
+        raise ValueError(
+            f"{label} has no rows and is not a Search Console response "
+            "(expected a list of rows, {\"rows\": [...]}, or the raw API response)"
+        )
     rows = source.get("rows")
     if not isinstance(rows, list):
         raise ValueError(f"{label} rows must be a list")
@@ -125,15 +131,18 @@ def _ai_rows(source: Any, label: str) -> list[dict[str, Any]]:
     return out
 
 
-def _totals(source: Any, label: str) -> dict[str, float]:
+def _totals(source: Any, label: str, require_impressions: bool = False) -> dict[str, float]:
     """Property-level totals from a query with no dimensions.
 
     Accepts {"clicks": N, "impressions": N}, a raw response whose single row has no keys,
     or a raw response with no rows (a real zero). A failed source raises ValueError.
     """
     if isinstance(source, dict) and ("clicks" in source or "impressions" in source) and "rows" not in source:
-        if source.get("ok") is False:
-            _response_rows(source, label)  # raises with the error
+        if source.get("ok") is False or source.get("error"):
+            reason = source.get("error") or "unknown error"
+            raise ValueError(f"{label} failed: {reason}")
+        if require_impressions and "impressions" not in source:
+            raise ValueError(f"{label} has no impressions")
         rows = [source]
     else:
         rows = _response_rows(source, label)
@@ -216,7 +225,7 @@ def summarize_ai_week(block: dict[str, Any], allowed_hosts: set[str] | None = No
         result["share_status"] = "needs site_totals"
     else:
         try:
-            site = _totals(block["site_totals"], "site_totals")
+            site = _totals(block["site_totals"], "site_totals", require_impressions=True)
         except ValueError as e:
             result["share_status"] = "data_error"
             result["share_error"] = str(e)
@@ -330,11 +339,13 @@ def compute_linear_curve(
     trend = summarize_ai_trend(results)
     if trend is not None:
         out["ai_search_trend"] = trend
-    ai_errors = [
-        f"week {w['week']}: {w['ai_search']['error']}"
-        for w in results
-        if (w.get("ai_search") or {}).get("status") == "data_error"
-    ]
+    ai_errors = []
+    for w in results:
+        ai = w.get("ai_search") or {}
+        if ai.get("status") == "data_error":
+            ai_errors.append(f"week {w['week']}: {ai['error']}")
+        elif ai.get("share_status") == "data_error":
+            ai_errors.append(f"week {w['week']}: share: {ai['share_error']}")
     if ai_errors:
         out["ai_errors"] = ai_errors
     return out
