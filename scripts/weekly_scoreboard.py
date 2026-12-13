@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+from datetime import date
 from typing import Any
 from urllib.parse import urlparse
 
@@ -68,30 +69,54 @@ def _non_negative_number(value: Any, field_name: str) -> float:
     return float(value)
 
 
-def _ai_rows(source: Any, label: str) -> list[dict[str, Any]]:
-    """Accept raw Search Analytics rows (keys[0] = page) or simplified {url, clicks, impressions} rows.
+def _parse_day(value: Any, field_name: str) -> date | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"{field_name} must be an ISO date (YYYY-MM-DD), got {value!r}")
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise ValueError(f"{field_name} must be an ISO date (YYYY-MM-DD), got {value!r}") from None
 
-    `source` is either a list of rows or an object {"ok": bool, "rows": [...], "error": str}.
-    Raises ValueError with a readable reason instead of returning an empty list on bad input.
+
+def _response_rows(source: Any, label: str) -> list[Any]:
+    """Return the row list from a list, a raw Search Analytics response, or {"ok", "rows", "error"}.
+
+    Google omits `rows` entirely when nothing matched, so an object with no `rows`, no error
+    and no `ok: false` is an empty result, not a failure. A failed source raises ValueError.
     """
-    if isinstance(source, dict):
-        if source.get("ok") is False:
-            raise ValueError(f"{label} failed: {source.get('error') or 'unknown error'}")
-        rows = source.get("rows")
-    else:
-        rows = source
+    if isinstance(source, list):
+        return source
+    if not isinstance(source, dict):
+        raise ValueError(f"{label} must be a list of rows or an object, got {type(source).__name__}")
+    err = source.get("error")
+    if source.get("ok") is False or err:
+        reason = err if isinstance(err, str) else (json.dumps(err) if err else "unknown error")
+        raise ValueError(f"{label} failed: {reason}")
+    if "rows" not in source:
+        return []
+    rows = source.get("rows")
     if not isinstance(rows, list):
         raise ValueError(f"{label} rows must be a list")
+    return rows
+
+
+def _ai_rows(source: Any, label: str) -> list[dict[str, Any]]:
+    """Page-level rows: raw Search Analytics rows (keys[0] = page URL) or simplified {url, clicks, impressions}."""
     out = []
-    for i, row in enumerate(rows):
+    for i, row in enumerate(_response_rows(source, label)):
         if not isinstance(row, dict):
             raise ValueError(f"{label} row {i} must be an object")
         url = row.get("url")
         if url is None:
             keys = row.get("keys")
             url = keys[0] if isinstance(keys, list) and keys else None
-        if not isinstance(url, str) or not url:
-            raise ValueError(f"{label} row {i} has no page URL (expected dimensions=[\"page\"])")
+        parsed = urlparse(url) if isinstance(url, str) else None
+        if parsed is None or parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise ValueError(
+                f"{label} row {i} has no page URL, got {url!r} (expected dimensions=[\"page\"])"
+            )
         out.append({
             "url": url,
             "clicks": _non_negative_number(row.get("clicks", 0), f"{label} row {i} clicks"),
@@ -100,24 +125,58 @@ def _ai_rows(source: Any, label: str) -> list[dict[str, Any]]:
     return out
 
 
+def _totals(source: Any, label: str) -> dict[str, float]:
+    """Property-level totals from a query with no dimensions.
+
+    Accepts {"clicks": N, "impressions": N}, a raw response whose single row has no keys,
+    or a raw response with no rows (a real zero). A failed source raises ValueError.
+    """
+    if isinstance(source, dict) and ("clicks" in source or "impressions" in source) and "rows" not in source:
+        if source.get("ok") is False:
+            _response_rows(source, label)  # raises with the error
+        rows = [source]
+    else:
+        rows = _response_rows(source, label)
+    clicks = impressions = 0.0
+    for i, row in enumerate(rows):
+        if not isinstance(row, dict):
+            raise ValueError(f"{label} row {i} must be an object")
+        if row.get("keys"):
+            raise ValueError(f"{label} must come from a query with no dimensions, row {i} has keys")
+        clicks += _non_negative_number(row.get("clicks", 0), f"{label} clicks")
+        impressions += _non_negative_number(row.get("impressions", 0), f"{label} impressions")
+    return {"clicks": clicks, "impressions": impressions}
+
+
 def summarize_ai_week(block: dict[str, Any], allowed_hosts: set[str] | None = None) -> dict[str, Any]:
-    """Summarize one week of Search Console generative AI data (scope=generativeAi, dimensions=[page]).
+    """Summarize one week of Search Console generative AI data (scope=generativeAi).
 
     The week block may carry:
-      "ai": {"ok": true, "rows": [...]}   rows from the generativeAi query (no rows = no AI impressions)
-      "site_totals": {"impressions": N}   overall (default scope) totals for the same window, optional
-    A missing or failed AI source is reported as such, never as zero.
+      "ai_totals":   generativeAi query with no dimensions: property totals (AI clicks, impressions)
+      "ai":          generativeAi query with dimensions=["page"]: top AI pages
+      "site_totals": default-scope query with no dimensions: property totals for the AI share
+    Totals and share come from the property-level queries. Google counts a property impression
+    once even when several of its pages appear in one AI answer, so summing page rows overcounts;
+    without "ai_totals" the totals fall back to page rows, labelled as such, and no share is given.
+    A missing or failed source is reported as such, never as zero.
     """
-    if "ai" not in block:
+    if "ai" not in block and "ai_totals" not in block:
         return {"status": "not_requested"}
-    end = block.get("end")
-    if isinstance(end, str) and end < AI_DATA_START:
+    try:
+        start = _parse_day(block.get("start"), "start")
+        end = _parse_day(block.get("end"), "end")
+    except ValueError as e:
+        return {"status": "data_error", "error": str(e)}
+    ai_start = date.fromisoformat(AI_DATA_START)
+    if end is not None and end < ai_start:
         return {
             "status": "not_available",
             "reason": f"Search Console keeps generative AI data from {AI_DATA_START}",
         }
+
     try:
-        rows = _ai_rows(block.get("ai"), "ai")
+        rows = _ai_rows(block["ai"], "ai") if "ai" in block else []
+        totals = _totals(block["ai_totals"], "ai_totals") if "ai_totals" in block else None
     except ValueError as e:
         return {"status": "data_error", "error": str(e)}
 
@@ -126,60 +185,100 @@ def summarize_ai_week(block: dict[str, Any], allowed_hosts: set[str] | None = No
         path = normalize_path(r["url"], allowed_hosts)
         if path is not None:
             kept.append({**r, "path": path})
-
-    clicks = int(sum(r["clicks"] for r in kept))
-    impressions = int(sum(r["impressions"] for r in kept))
     top = sorted(kept, key=lambda r: (-r["impressions"], -r["clicks"], r["path"]))[:5]
 
-    share = None
-    totals = block.get("site_totals")
-    if isinstance(totals, dict) and totals.get("impressions") is not None:
-        try:
-            site_impr = _non_negative_number(totals.get("impressions"), "site_totals.impressions")
-        except ValueError as e:
-            return {"status": "data_error", "error": str(e)}
-        if site_impr > 0:
-            share = round(100.0 * impressions / site_impr, 1)
+    if totals is not None:
+        basis = "property"
+        clicks, impressions = int(totals["clicks"]), int(totals["impressions"])
+    else:
+        basis = "page_rows"
+        clicks = int(sum(r["clicks"] for r in kept))
+        impressions = int(sum(r["impressions"] for r in kept))
 
     result: dict[str, Any] = {
         "status": "ok",
+        "totals_basis": basis,
         "ai_clicks": clicks,
         "ai_impressions": impressions,
         "ai_ctr_pct": round(100.0 * clicks / impressions, 2) if impressions else None,
-        "ai_pages": len([r for r in kept if r["impressions"] > 0]),
-        "ai_share_of_site_impressions_pct": share,
+        "ai_pages": len([r for r in kept if r["impressions"] > 0]) if "ai" in block else None,
+        "ai_share_of_site_impressions_pct": None,
         "top_ai_pages": [
             {"path": r["path"], "clicks": int(r["clicks"]), "impressions": int(r["impressions"])}
             for r in top
         ],
+        "includes_brand_searches": True,
     }
-    start = block.get("start")
-    if isinstance(start, str) and start < AI_DATA_START:
+
+    if basis == "page_rows":
+        result["share_status"] = "needs ai_totals (property-level generativeAi query with no dimensions)"
+    elif "site_totals" not in block:
+        result["share_status"] = "needs site_totals"
+    else:
+        try:
+            site = _totals(block["site_totals"], "site_totals")
+        except ValueError as e:
+            result["share_status"] = "data_error"
+            result["share_error"] = str(e)
+        else:
+            if site["impressions"] > 0:
+                result["ai_share_of_site_impressions_pct"] = round(100.0 * impressions / site["impressions"], 1)
+            if impressions > site["impressions"]:
+                result["share_status"] = "data_error"
+                result["share_error"] = (
+                    f"AI impressions ({impressions}) exceed site impressions ({int(site['impressions'])}); "
+                    "check that both totals cover the same window and search type"
+                )
+                result["ai_share_of_site_impressions_pct"] = None
+
+    if start is not None and start < ai_start:
         result["partial_window"] = True
-    if not kept:
-        result["note"] = "no AI Overviews or AI Mode impressions in this window"
+        result["partial_reason"] = f"window starts before {AI_DATA_START}, when Google's AI data begins"
+    if impressions == 0 and not kept:
+        if rows and allowed_hosts:
+            result["note"] = "no AI impressions for the allowed hosts in this window"
+        else:
+            result["note"] = "no AI Overviews or AI Mode impressions in this window"
     return result
 
 
 def summarize_ai_trend(weeks: list[dict[str, Any]]) -> dict[str, Any] | None:
-    ok_weeks = [w for w in weeks if (w.get("ai_search") or {}).get("status") == "ok"]
+    """First vs last full week with AI data. Partial windows never serve as either end."""
+    with_ai = [w for w in weeks if "ai_search" in w]
+    ok_weeks = [
+        w for w in with_ai
+        if w["ai_search"].get("status") == "ok" and not w["ai_search"].get("partial_window")
+    ]
     if not ok_weeks:
         return None
     first, last = ok_weeks[0]["ai_search"], ok_weeks[-1]["ai_search"]
-    return {
+    same = ok_weeks[0] is ok_weeks[-1]
+
+    def mult(a: int, b: int) -> float | None:
+        return round(b / a, 2) if (a > 0 and not same) else None
+
+    trend: dict[str, Any] = {
         "weeks_with_data": len(ok_weeks),
         "first_week": ok_weeks[0]["week"],
         "last_week": ok_weeks[-1]["week"],
         "ai_clicks": [first["ai_clicks"], last["ai_clicks"]],
         "ai_impressions": [first["ai_impressions"], last["ai_impressions"]],
-        "ai_clicks_multiplier": (
-            round(last["ai_clicks"] / first["ai_clicks"], 2) if first["ai_clicks"] > 0 else None
-        ),
-        "ai_impressions_multiplier": (
-            round(last["ai_impressions"] / first["ai_impressions"], 2) if first["ai_impressions"] > 0 else None
-        ),
+        "ai_clicks_multiplier": mult(first["ai_clicks"], last["ai_clicks"]),
+        "ai_impressions_multiplier": mult(first["ai_impressions"], last["ai_impressions"]),
         "note": AI_SCOPE_NOTE,
     }
+    if first.get("totals_basis") != last.get("totals_basis"):
+        trend["warning"] = "first and last weeks use different totals (property vs page rows); not comparable"
+        trend["ai_clicks_multiplier"] = trend["ai_impressions_multiplier"] = None
+    latest = with_ai[-1]
+    if latest is not ok_weeks[-1]:
+        trend["latest_week"] = {
+            "week": latest["week"],
+            "status": latest["ai_search"].get("status"),
+            "error": latest["ai_search"].get("error") or latest["ai_search"].get("partial_reason"),
+        }
+        trend["stale"] = True
+    return trend
 
 
 def compute_linear_curve(
@@ -231,6 +330,13 @@ def compute_linear_curve(
     trend = summarize_ai_trend(results)
     if trend is not None:
         out["ai_search_trend"] = trend
+    ai_errors = [
+        f"week {w['week']}: {w['ai_search']['error']}"
+        for w in results
+        if (w.get("ai_search") or {}).get("status") == "data_error"
+    ]
+    if ai_errors:
+        out["ai_errors"] = ai_errors
     return out
 
 
@@ -306,6 +412,18 @@ def classify_ai_pages(
     out = classify_pages(joined, t1_re, t2_paths, allowed_hosts)
     if not overall_pages:
         out["track_4"] = {"status": "unavailable", "reason": "needs overall page rows with position"}
+    else:
+        unmatched = [
+            r for r in joined
+            if r["position"] is None
+            and r["impressions"] > 0
+            and normalize_path(r["url"], allowed_hosts) is not None
+        ]
+        if unmatched:
+            out["track_4"]["status"] = "partial"
+            out["track_4"]["unmatched_pages"] = len(unmatched)
+            out["track_4"]["unmatched_clicks"] = int(sum(r["clicks"] for r in unmatched))
+            out["track_4"]["reason"] = "some AI pages have no position in the overall page rows"
     out["note"] = AI_SCOPE_NOTE
     return out
 
@@ -321,9 +439,15 @@ def main(argv: list[str] | None = None) -> int:
         payload = json.load(f)
 
     brand_re = re.compile(args.brand_regex, re.IGNORECASE)
-    hosts = set(h.lower() for h in (payload.get("allowed_hosts") or [])) or None
-    out = compute_linear_curve(payload.get("weeks") or [], brand_re, hosts)
-    if out.get("ok"):
+    raw_hosts = payload.get("allowed_hosts")
+    curve_hosts = (
+        set(h.lower() for h in raw_hosts if isinstance(h, str)) or None
+        if isinstance(raw_hosts, list)
+        else None
+    )
+    out = compute_linear_curve(payload.get("weeks") or [], brand_re, curve_hosts)
+    if out.get("ok") and ("pages" in payload or "ai_pages" in payload):
+        hosts = set(h.lower() for h in (payload.get("allowed_hosts") or [])) or None
         t1_re = re.compile(args.t1_regex)
         t2_paths = set(payload.get("t2_paths") or [])
         if "pages" in payload:
@@ -332,6 +456,8 @@ def main(argv: list[str] | None = None) -> int:
             out["tracks_ai"] = classify_ai_pages(
                 payload["ai_pages"], payload.get("pages"), t1_re, t2_paths, hosts
             )
+            if out["tracks_ai"].get("ok") is False:
+                out.setdefault("ai_errors", []).append(f"ai_pages: {out['tracks_ai']['error']}")
 
     print(json.dumps(out, indent=2, ensure_ascii=False))
     return 0 if out.get("ok") else 1

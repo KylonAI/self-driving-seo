@@ -1,0 +1,58 @@
+{
+  "ok": true,
+  "checked": 3,
+  "results": [
+    {
+      "ref": "ACT-101",
+      "url": "https://example.com/blog/how-to-track-non-brand-seo",
+      "live_check": {
+        "skipped": true,
+        "reason": "dry-run"
+      },
+      "traffic_check": {
+        "status": "ok",
+        "anomaly": false,
+        "recommendation": "keep_watching",
+        "click_delta_pct": 40.0,
+        "impr_delta_pct": 31.7,
+        "alerts": []
+      }
+    },
+    {
+      "ref": "ACT-102",
+      "url": "https://example.com/alternatives/legacy-tool",
+      "live_check": {
+        "skipped": true,
+        "reason": "dry-run"
+      },
+      "traffic_check": {
+        "status": "anomaly",
+        "anomaly": true,
+        "recommendation": "alert_owner_for_rollback",
+        "click_delta_pct": -45.0,
+        "impr_delta_pct": -32.5,
+        "alerts": [
+          "clicks dropped -45.0% (40 -> 22)",
+          "impressions dropped -32.5% (1200 -> 810)"
+        ]
+      }
+    },
+    {
+      "ref": "ACT-103",
+      "url": "https://example.com/templates/weekly-seo-audit",
+      "live_check": {
+        "skipped": true,
+        "reason": "dry-run"
+      },
+      "traffic_check": {
+        "status": "waiting_for_data",
+        "anomaly": false,
+        "recommendation": "waiting_for_data",
+        "reason": "missing Search Console counts: current_clicks_7d, current_impr_7d",
+        "click_delta_pct": null,
+        "impr_delta_pct": null,
+        "alerts": []
+      }
+    }
+  ]
+}

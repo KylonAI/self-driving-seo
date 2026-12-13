@@ -35,17 +35,22 @@ class TestAiSearchScoreboard(unittest.TestCase):
         res = compute_linear_curve(data["weeks"], BRAND, HOSTS)
         self.assertTrue(res["ok"])
         w1, w2 = res["weeks"][0]["ai_search"], res["weeks"][1]["ai_search"]
-        self.assertEqual((w1["ai_clicks"], w1["ai_impressions"]), (3, 400))
-        self.assertEqual(w1["ai_share_of_site_impressions_pct"], 40.4)
-        # Raw API rows (keys[0]) are read, and the other host's row is dropped
-        self.assertEqual((w2["ai_clicks"], w2["ai_impressions"], w2["ai_pages"]), (9, 800, 3))
-        self.assertEqual(w2["ai_ctr_pct"], 1.12)
-        self.assertEqual(w2["ai_share_of_site_impressions_pct"], 53.0)
+        # Totals come from the property-level ai_totals, not the sum of page rows (400)
+        self.assertEqual(w1["totals_basis"], "property")
+        self.assertEqual((w1["ai_clicks"], w1["ai_impressions"]), (3, 350))
+        self.assertEqual(w1["ai_share_of_site_impressions_pct"], 35.4)
+        # Raw API responses are read; the other host's page row is dropped from top pages
+        self.assertEqual((w2["ai_clicks"], w2["ai_impressions"], w2["ai_pages"]), (9, 700, 3))
+        self.assertEqual(w2["ai_ctr_pct"], 1.29)
+        self.assertEqual(w2["ai_share_of_site_impressions_pct"], 46.4)
+        self.assertTrue(w2["includes_brand_searches"])
         self.assertEqual(w2["top_ai_pages"][0]["path"], "/blog/how-to-track-non-brand-seo")
         trend = res["ai_search_trend"]
         self.assertEqual(trend["ai_clicks"], [3, 9])
         self.assertEqual(trend["ai_clicks_multiplier"], 3.0)
+        self.assertEqual(trend["ai_impressions"], [350, 700])
         self.assertEqual(trend["ai_impressions_multiplier"], 2.0)
+        self.assertNotIn("stale", trend)
         self.assertIn("brand", trend["note"])
         # The non-brand curve is unchanged by the AI data
         self.assertEqual(res["headline_multiplier"], 4.0)
@@ -54,6 +59,7 @@ class TestAiSearchScoreboard(unittest.TestCase):
         data = load_weeks()
         for w in data["weeks"]:
             w.pop("ai")
+            w.pop("ai_totals")
             w.pop("site_totals")
         res = compute_linear_curve(data["weeks"], BRAND)
         self.assertNotIn("ai_search", res["weeks"][0])
@@ -66,7 +72,7 @@ class TestAiSearchScoreboard(unittest.TestCase):
         self.assertNotIn("ai_clicks", failed)
 
         for bad in (
-            {"ok": True},
+            {"ok": True, "rows": "not a list"},
             {"ok": True, "rows": [{"keys": [], "clicks": 1, "impressions": 2}]},
             {"ok": True, "rows": [{"url": "https://example.com/a", "clicks": -1, "impressions": 2}]},
             {"ok": True, "rows": [{"url": "https://example.com/a", "clicks": True, "impressions": 2}]},
@@ -75,9 +81,11 @@ class TestAiSearchScoreboard(unittest.TestCase):
             self.assertEqual(res["status"], "data_error", bad)
 
         bad_totals = summarize_ai_week(
-            {"end": "2026-11-15", "ai": [], "site_totals": {"impressions": "lots"}}
+            {"end": "2026-11-15", "ai_totals": {"clicks": 0, "impressions": 0}, "site_totals": {"impressions": "lots"}}
         )
-        self.assertEqual(bad_totals["status"], "data_error")
+        self.assertEqual(bad_totals["share_status"], "data_error")
+        bad_ai_totals = summarize_ai_week({"end": "2026-11-15", "ai_totals": {"clicks": -1, "impressions": 0}})
+        self.assertEqual(bad_ai_totals["status"], "data_error")
 
     def test_failed_week_keeps_curve_and_trend_skips_it(self) -> None:
         data = load_weeks()
@@ -85,7 +93,13 @@ class TestAiSearchScoreboard(unittest.TestCase):
         res = compute_linear_curve(data["weeks"], BRAND, HOSTS)
         self.assertTrue(res["ok"])
         self.assertEqual(res["weeks"][1]["ai_search"]["status"], "data_error")
-        self.assertEqual(res["ai_search_trend"]["weeks_with_data"], 1)
+        trend = res["ai_search_trend"]
+        self.assertEqual(trend["weeks_with_data"], 1)
+        # One week is not a trend, and the failed latest week is called out
+        self.assertIsNone(trend["ai_clicks_multiplier"])
+        self.assertTrue(trend["stale"])
+        self.assertEqual(trend["latest_week"]["status"], "data_error")
+        self.assertIn("week 2: ai failed: quota", res["ai_errors"])
 
     def test_no_rows_is_a_real_zero_and_old_windows_are_unavailable(self) -> None:
         empty = summarize_ai_week({"start": "2026-11-09", "end": "2026-11-15", "ai": {"ok": True, "rows": []}})
@@ -220,6 +234,162 @@ class TestAiSearchWatch(unittest.TestCase):
             self.assertFalse(json.loads(buf.getvalue())["ok"])
         finally:
             os.unlink(path)
+
+
+class TestAiSearchReviewFixes(unittest.TestCase):
+    def test_page_rows_without_totals_are_labelled_and_give_no_share(self) -> None:
+        res = summarize_ai_week({
+            "end": "2026-11-15",
+            "ai": [
+                {"url": "https://example.com/a", "clicks": 1, "impressions": 400},
+                {"url": "https://example.com/b", "clicks": 1, "impressions": 400},
+                {"url": "https://example.com/c", "clicks": 1, "impressions": 400},
+            ],
+            "site_totals": {"impressions": 1000},
+        })
+        self.assertEqual(res["totals_basis"], "page_rows")
+        self.assertEqual(res["ai_impressions"], 1200)
+        self.assertIsNone(res["ai_share_of_site_impressions_pct"])
+        self.assertIn("ai_totals", res["share_status"])
+
+    def test_ai_above_site_impressions_is_flagged_not_shown(self) -> None:
+        res = summarize_ai_week({
+            "end": "2026-11-15",
+            "ai_totals": {"clicks": 1, "impressions": 1200},
+            "site_totals": {"impressions": 1000},
+        })
+        self.assertIsNone(res["ai_share_of_site_impressions_pct"])
+        self.assertEqual(res["share_status"], "data_error")
+
+    def test_raw_empty_api_response_is_a_real_zero(self) -> None:
+        res = summarize_ai_week({
+            "end": "2026-11-15",
+            "ai": {"responseAggregationType": "byPage"},
+            "ai_totals": {"responseAggregationType": "byProperty"},
+            "site_totals": {"rows": [{"clicks": 10, "impressions": 500}]},
+        })
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual((res["ai_clicks"], res["ai_impressions"]), (0, 0))
+        self.assertEqual(res["ai_share_of_site_impressions_pct"], 0.0)
+        self.assertIn("no AI", res["note"])
+
+    def test_failed_site_totals_or_totals_with_keys_are_reported(self) -> None:
+        failed = summarize_ai_week({
+            "end": "2026-11-15",
+            "ai_totals": {"clicks": 1, "impressions": 10},
+            "site_totals": {"ok": False, "error": "quota"},
+        })
+        self.assertEqual(failed["status"], "ok")
+        self.assertEqual(failed["share_status"], "data_error")
+        self.assertIn("quota", failed["share_error"])
+
+        keyed = summarize_ai_week({
+            "end": "2026-11-15",
+            "ai_totals": {"rows": [{"keys": ["https://example.com/a"], "clicks": 1, "impressions": 10}]},
+        })
+        self.assertEqual(keyed["status"], "data_error")
+
+    def test_non_page_keys_and_bad_dates_are_errors(self) -> None:
+        country = summarize_ai_week({"end": "2026-11-15", "ai": [{"keys": ["usa"], "clicks": 1, "impressions": 2}]})
+        self.assertEqual(country["status"], "data_error")
+        bad_date = summarize_ai_week({"end": "12/06/2026", "ai": []})
+        self.assertEqual(bad_date["status"], "data_error")
+
+    def test_partial_window_is_not_a_trend_baseline(self) -> None:
+        weeks = [
+            {"start": "2026-05-15", "end": "2026-05-21", "queries": [], "ai_totals": {"clicks": 4, "impressions": 40}},
+            {"start": "2026-05-22", "end": "2026-05-28", "queries": [], "ai_totals": {"clicks": 7, "impressions": 70}},
+            {"start": "2026-05-29", "end": "2026-06-04", "queries": [], "ai_totals": {"clicks": 14, "impressions": 140}},
+        ]
+        res = compute_linear_curve(weeks, BRAND)
+        self.assertTrue(res["weeks"][0]["ai_search"]["partial_window"])
+        trend = res["ai_search_trend"]
+        self.assertEqual(trend["first_week"], 2)
+        self.assertEqual(trend["ai_clicks_multiplier"], 2.0)
+
+    def test_host_filter_note_and_unmatched_track_4(self) -> None:
+        only_other = summarize_ai_week(
+            {"end": "2026-11-15", "ai": [{"url": "https://other.example/a", "clicks": 1, "impressions": 5}]},
+            HOSTS,
+        )
+        self.assertIn("allowed hosts", only_other["note"])
+
+        res = classify_ai_pages(
+            [{"url": "https://example.com/blog/x", "clicks": 5, "impressions": 50}],
+            [{"url": "https://example.com/other", "clicks": 1, "impressions": 10, "position": 7.0}],
+            re.compile(DEFAULT_T1_PATTERN),
+            set(),
+            HOSTS,
+        )
+        self.assertEqual(res["track_4"]["status"], "partial")
+        self.assertEqual(res["track_4"]["unmatched_pages"], 1)
+        self.assertEqual(res["track_4"]["unmatched_clicks"], 5)
+
+    def test_output_without_ai_input_matches_main(self) -> None:
+        data = load_weeks()
+        data.pop("ai_pages")
+        for w in data["weeks"]:
+            for k in ("ai", "ai_totals", "site_totals"):
+                w.pop(k)
+        with open(os.path.join(FIXTURES, "watch_sample.json"), "r", encoding="utf-8") as f:
+            watch = json.load(f)
+        for item in watch["watch_items"]:
+            for k in list(item):
+                if "ai_" in k:
+                    item.pop(k)
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            weeks_path = os.path.join(tmp, "weeks.json")
+            watch_path = os.path.join(tmp, "watch.json")
+            with open(weeks_path, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+            with open(watch_path, "w", encoding="utf-8") as f:
+                json.dump(watch, f)
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                scoreboard_main(["--brand-regex", "acme|akme", "--weeks", weeks_path])
+            with open(os.path.join(FIXTURES, "expected_no_ai_scoreboard.json"), encoding="utf-8") as f:
+                self.assertEqual(json.loads(buf.getvalue()), json.load(f))
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                watch_main(["--baseline", watch_path, "--dry-run"])
+            with open(os.path.join(FIXTURES, "expected_no_ai_watch.json"), encoding="utf-8") as f:
+                self.assertEqual(json.loads(buf.getvalue()), json.load(f))
+
+    def test_ai_watch_messages_name_ai_fields_and_use_item_window(self) -> None:
+        item = {
+            "ref": "ACT-2",
+            "url": "https://example.com/a",
+            "baseline_clicks_7d": 20,
+            "current_clicks_7d": 20,
+            "baseline_impr_7d": 600,
+            "current_impr_7d": 600,
+            "baseline_ai_impr_7d": 300,
+        }
+        res = evaluate_watch_item(item, dry_run=True)
+        reason = res["ai_traffic_check"]["reason"]
+        self.assertIn("current_ai_impr_7d", reason)
+        self.assertNotIn(" current_impr_7d", reason)
+
+        bad = evaluate_watch_item({**item, "current_ai_impr_7d": -1}, dry_run=True)
+        self.assertIn("current_ai_impr_7d", bad["ai_traffic_check"]["error"])
+
+        lagged = evaluate_watch_item(
+            {
+                **item,
+                "shipped_at": "2026-12-01",
+                "as_of": "2026-12-12",
+                "gsc_lag_days": 6,
+                "baseline_ai_clicks_7d": 0,
+                "current_ai_clicks_7d": 0,
+                "current_ai_impr_7d": 10,
+            },
+            as_of="2026-12-30",
+            dry_run=True,
+        )
+        # Item-level as_of and lag win: 11 - 6 = 5 finalized days < 7
+        self.assertEqual(lagged["ai_traffic_check"]["status"], "waiting_for_data")
 
 
 if __name__ == "__main__":

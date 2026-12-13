@@ -311,6 +311,23 @@ AI_FIELDS = (
 )
 
 
+_AI_FIELD_RENAMES = {
+    "baseline_clicks_7d": "baseline_ai_clicks_7d",
+    "current_clicks_7d": "current_ai_clicks_7d",
+    "baseline_impr_7d": "baseline_ai_impr_7d",
+    "current_impr_7d": "current_ai_impr_7d",
+}
+
+
+def _ai_field_names(message: str) -> str:
+    """Messages from evaluate_regression name the main fields; point them at the AI fields instead."""
+    return re.sub(
+        r"\b(baseline_clicks_7d|current_clicks_7d|baseline_impr_7d|current_impr_7d)\b",
+        lambda m: _AI_FIELD_RENAMES[m.group(1)],
+        message,
+    )
+
+
 def _ai_traffic_check(
     item: dict[str, Any],
     *,
@@ -340,7 +357,10 @@ def _ai_traffic_check(
             gsc_lag_days=lag_days,
         )
     except ValueError as e:
-        return _data_error_result(f"AI counts: {e}")
+        return _data_error_result(_ai_field_names(f"AI counts: {e}"))
+    for key in ("reason", "error"):
+        if isinstance(res.get(key), str):
+            res[key] = _ai_field_names(res[key])
     res["alerts"] = [f"AI {a}" for a in res["alerts"]]
     return res
 
