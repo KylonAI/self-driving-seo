@@ -118,6 +118,10 @@ Where the numbers go:
 | `scripts/watch_guardrail.py` | Unit tests for HTML tag & JSON-LD syntax extraction (`<title>`, `<meta name="description">`, canonical, JSON-LD), missing/incomplete Search Console window handling (`waiting_for_data` vs confirmed-zero rollback alerts and `data_error`), and `--dry-run` CLI smoke run. AI traffic check tested for drops, missing counts, failed AI requests, window lag, and live end-to-end verification with real `scope=generativeAi` traffic | Pass on fixtures and live `scope=generativeAi` Search Console data |
 | `automations/*.md` & `skills/self-driving-seo` | Adapted from the live Kylon production automations with all workspace IDs, domains, and keys parameterized | Template only (not executed live from this fresh repo) |
 
+## Bring Antigravity CLI (`agy`) or your own coding agent
+
+Every workflow in this repository works with hosted Kylon agents and with local CLI agents you already run, including [Google Antigravity CLI (`agy`)](https://kylon.io/bring-your-own-agent/antigravity-cli), Claude Code, and Codex. Connect your local agent through `Invite your agent` to keep your local files and provider subscription on your machine while teammates `@mention` and approve its work in shared Kylon rooms. See the [Antigravity CLI setup docs](https://docs.kylon.io/agents/antigravity-cli).
+
 ## License
 
 [MIT](LICENSE)
