@@ -14,6 +14,7 @@ Use this skill to stand up a human-in-the-loop SEO system for a website using Go
 3. **Hard human boundaries.** Never modify `robots.txt`, delete live URLs, alter localized copy owned by another editor, or defer analytics/ad tracking scripts without explicit human approval and real-user CrUX verification.
 4. **Never write silent zeroes.** Missing Search Console counts or incomplete post-publish windows (Google Search Console lags 2 to 3 days) report `waiting_for_data` rather than `0`, while failed data sources return `ok: false` with their error reason. Confirmed `0` counts on a complete window still trigger regression alerts.
 5. **14-day post-publish watch.** Every shipped batch logs its live date, target pages, and baseline clicks/impressions, then runs automated daily tag and traffic checks for 14 days.
+6. **Report AI search separately and honestly.** Pull Google AI Overviews and AI Mode numbers with Search Console `scope=generativeAi` (data from 2026-05-18; groups by page, country, device or date, never by query). Take AI totals from a query with no dimensions, not by adding up pages. Say that AI numbers include brand searches, because Google gives no query breakdown for them. AI query groups and their impression share are only in the Search Console UI, so never present them as coming from the API.
 
 ## Setup sequence
 

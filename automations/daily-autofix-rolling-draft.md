@@ -20,3 +20,4 @@
    - Execute `scripts/watch_guardrail.py` against every action shipped in the last 14 days.
    - Keep live HTTP 200 and HTML tag checks running every day from day 1, but account for the 2 to 3 day Google Search Console reporting lag: while current Search Console counts are missing or the post-publish traffic window is incomplete, report `waiting_for_data` instead of coercing missing values to `0`.
    - If a live tag broke or finalized Search Console clicks/impressions (including confirmed zeros on a complete window) dropped more than 25% vs baseline, post an alert card offering `Revert` or `Keep watching`.
+   - Also pass each action's 7-day AI clicks and impressions (Search Console `scope=generativeAi`, filtered to the page) as `baseline_ai_*` and `current_ai_*`, or `ai_gsc_error` if that request failed. A drop of more than 25% in AI traffic gets its own alert, labelled "AI".

@@ -7,7 +7,11 @@
       "baseline_clicks_7d": 20,
       "current_clicks_7d": 28,
       "baseline_impr_7d": 600,
-      "current_impr_7d": 790
+      "current_impr_7d": 790,
+      "baseline_ai_clicks_7d": 4,
+      "current_ai_clicks_7d": 6,
+      "baseline_ai_impr_7d": 300,
+      "current_ai_impr_7d": 180
     },
     {
       "ref": "ACT-102",

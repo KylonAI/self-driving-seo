@@ -70,6 +70,39 @@ python3 scripts/watch_guardrail.py \
   --dry-run
 ```
 
+## AI search numbers (AI Overviews and AI Mode)
+
+Since December 2026 the Search Console API can return your traffic from Google's AI Overviews and AI Mode on their own. Add `"scope": "generativeAi"` to a `searchanalytics.query` request ([announcement](https://developers.google.com/search/blog/2026/12/search-console-api-ai-platforms), [API reference](https://developers.google.com/webmaster-tools/v1/searchanalytics/query)). Both scripts read these numbers when you pass them and behave exactly as before when you don't.
+
+What Google gives you through the API:
+- Clicks, impressions and CTR for AI Overviews and AI Mode, grouped by page, country, device or date (or not grouped at all). Data starts on 2026-05-18.
+- No query breakdown and no position. So AI numbers include brand searches and can't be split into brand and non-brand. Every AI block says so (`includes_brand_searches`, and a note on the trend and AI tracks).
+- No rows for a window means the site had no AI impressions. The scripts report that as a real zero with a note. A failed request is reported as `data_error`, never as zero.
+- AI rows never carry `position`. If they do, the request ran without the AI scope (some API connectors drop fields they don't know) and you are looking at overall numbers. The scoreboard rejects such rows as `data_error` instead of reporting overall traffic as AI traffic.
+- Google rejects `scope: generativeAi` with a 400 when you group or filter by `query`, use `searchAppearance` or `brandedClassification`, or ask for `type: image`. Pass Google's error through as `{"ok": false, "error": "..."}`.
+
+What it does not give you: the AI query groups and "impression share" per query group in the Search Console generative AI report ([announcement](https://developers.google.com/search/blog/2026/12/search-generative-ai-insights)). Those are only in the UI, so they are not in this repo. Instead the scoreboard computes AI impressions as a share of the site's total impressions for the same week.
+
+Run three queries per week:
+
+```json
+{"startDate": "2026-12-01", "endDate": "2026-12-07", "type": "web", "scope": "generativeAi"}
+{"startDate": "2026-12-01", "endDate": "2026-12-07", "type": "web", "scope": "generativeAi", "dimensions": ["page"], "rowLimit": 25000}
+{"startDate": "2026-12-01", "endDate": "2026-12-07", "type": "web"}
+```
+
+1. AI totals, no dimensions (`ai_totals`). Use this for AI clicks and impressions. Google counts a site impression once even when several of its pages show up in the same AI answer, so adding up page rows overcounts ([how impressions are counted](https://support.google.com/webmasters/answer/16984139)).
+2. AI pages (`ai`, and `ai_pages` for the track split). Only used for top pages and tracks. The API returns top rows only, so page through with `startRow` until a call returns fewer than `rowLimit` rows.
+3. Site totals for the same window, no dimensions (`site_totals`), for the AI share.
+
+Totals and share cover the whole Search Console property. `allowed_hosts` filters only the page rows (top pages and tracks), so on a domain property with several hosts the totals can be larger than the pages listed.
+
+The examples use `type: web`. AI traffic from image and Lens searches is reported under `webMultimodal`; run the same queries with that type if it matters for your site.
+
+Where the numbers go:
+- `scripts/weekly_scoreboard.py`: in each week put `"ai_totals"`, `"ai"` and `"site_totals"`. Raw API responses work as they are; a failed request goes in as `{"ok": false, "error": "..."}`. Each week then gets an `ai_search` block: AI clicks, impressions, CTR, share of site impressions, top AI pages. The output gets an `ai_search_trend` (first vs last full week; a week that starts before 2026-05-18 is marked `partial_window` and never used as either end; if the latest week failed the trend says `stale`) and an `ai_errors` list when any AI source failed. AI errors don't change the exit code, because the main non-brand curve is still valid. A top-level `"ai_pages"` list adds `tracks_ai`, the four-track split for AI traffic. Track 4 uses the position from the overall `pages` rows, since AI rows have none, and is marked `partial` if some AI pages have no position there. Without `ai_totals` the week falls back to adding up page rows, says `totals_basis: "page_rows"`, and gives no share.
+- `scripts/watch_guardrail.py`: add `baseline_ai_clicks_7d`, `current_ai_clicks_7d`, `baseline_ai_impr_7d`, `current_ai_impr_7d` (or `ai_gsc_error`) to a watch item and it gets an `ai_traffic_check` with the same window, lag and 25% drop rule as the main traffic check. Alerts start with "AI ". A failed AI request makes the run `ok: false`.
+
 ## Guardrails built in
 
 - **One daily rolling draft**: never opens multiple parallel auto-fix drafts for the same site.
@@ -81,8 +114,8 @@ python3 scripts/watch_guardrail.py \
 
 | Component | How it was verified | Result |
 | --- | --- | --- |
-| `scripts/weekly_scoreboard.py` | Unit tests in `tests/test_seo_engine.py` on synthetic `example.com` Search Console fixtures (brand regex filtering, linear week-over-week multipliers, Track 1/2/4 classification) + CLI smoke run | Pass |
-| `scripts/watch_guardrail.py` | Unit tests for HTML tag & JSON-LD syntax extraction (`<title>`, `<meta name="description">`, canonical, JSON-LD), missing/incomplete Search Console window handling (`waiting_for_data` vs confirmed-zero rollback alerts and `data_error`), and `--dry-run` CLI smoke run | Pass |
+| `scripts/weekly_scoreboard.py` | Unit tests in `tests/test_seo_engine.py` on synthetic `example.com` Search Console fixtures (brand regex filtering, linear week-over-week multipliers, Track 1/2/4 classification) + CLI smoke run. AI search numbers tested in `tests/test_ai_search.py` (property totals vs page rows, share, trend, partial and failed weeks, AI tracks, host filter, raw and empty API responses, failed or malformed sources, dates before 2026-05-18, and output without AI input matching the previous release) + live end-to-end run against a real Search Console domain property with `scope=generativeAi` | Pass on fixtures and live `scope=generativeAi` Search Console data |
+| `scripts/watch_guardrail.py` | Unit tests for HTML tag & JSON-LD syntax extraction (`<title>`, `<meta name="description">`, canonical, JSON-LD), missing/incomplete Search Console window handling (`waiting_for_data` vs confirmed-zero rollback alerts and `data_error`), and `--dry-run` CLI smoke run. AI traffic check tested for drops, missing counts, failed AI requests, window lag, and live end-to-end verification with real `scope=generativeAi` traffic | Pass on fixtures and live `scope=generativeAi` Search Console data |
 | `automations/*.md` & `skills/self-driving-seo` | Adapted from the live Kylon production automations with all workspace IDs, domains, and keys parameterized | Template only (not executed live from this fresh repo) |
 
 ## License

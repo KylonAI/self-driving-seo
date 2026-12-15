@@ -1,0 +1,90 @@
+{
+  "ok": true,
+  "window": [
+    "2026-11-09",
+    "2026-11-22"
+  ],
+  "weeks": [
+    {
+      "week": 1,
+      "start": "2026-11-09",
+      "end": "2026-11-15",
+      "non_brand_clicks": 5,
+      "non_brand_impressions": 350,
+      "non_brand_ctr_pct": 1.43,
+      "non_brand_queries_with_clicks": 2,
+      "top_queries": [
+        {
+          "query": "automated seo checklist",
+          "clicks": 3,
+          "impressions": 210
+        },
+        {
+          "query": "multiplayer workspace",
+          "clicks": 2,
+          "impressions": 140
+        }
+      ],
+      "linear_multiplier": 1.0
+    },
+    {
+      "week": 2,
+      "start": "2026-11-16",
+      "end": "2026-11-22",
+      "non_brand_clicks": 20,
+      "non_brand_impressions": 920,
+      "non_brand_ctr_pct": 2.17,
+      "non_brand_queries_with_clicks": 3,
+      "top_queries": [
+        {
+          "query": "multiplayer workspace",
+          "clicks": 8,
+          "impressions": 320
+        },
+        {
+          "query": "automated seo checklist",
+          "clicks": 7,
+          "impressions": 410
+        },
+        {
+          "query": "team ai workspace",
+          "clicks": 5,
+          "impressions": 190
+        }
+      ],
+      "linear_multiplier": 4.0
+    }
+  ],
+  "headline_multiplier": 4.0,
+  "queries_with_clicks_delta": [
+    2,
+    3
+  ],
+  "tracks": {
+    "ok": true,
+    "site_total": {
+      "pages": 4,
+      "clicks": 154,
+      "impressions": 1850,
+      "ctr_pct": 8.32
+    },
+    "track_1": {
+      "pages": 1,
+      "clicks": 14,
+      "impressions": 450,
+      "ctr_pct": 3.11
+    },
+    "track_2": {
+      "pages": 1,
+      "clicks": 9,
+      "impressions": 280,
+      "ctr_pct": 3.21
+    },
+    "track_4": {
+      "pages": 1,
+      "clicks": 11,
+      "impressions": 520,
+      "ctr_pct": 2.12
+    }
+  }
+}
