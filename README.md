@@ -120,7 +120,7 @@ Where the numbers go:
 
 ## Bring Antigravity CLI (`agy`) or your own coding agent
 
-Every workflow in this repository works with hosted Kylon agents and with local CLI agents you already run, including [Google Antigravity CLI (`agy`)](https://kylon.io/bring-your-own-agent/antigravity-cli), Claude Code, and Codex. Connect your local agent through `Invite your agent` to keep your local files and provider subscription on your machine while teammates @mention and approve its work in shared Kylon rooms. See the [Antigravity CLI setup docs](https://docs.kylon.io/agents/antigravity-cli).
+Every workflow in this repository works with hosted Kylon agents and with local CLI agents you already run, including [Google Antigravity CLI (`agy`)](https://kylon.io/bring-your-own-agent/antigravity-cli), Claude Code, and Codex. Connect your local agent through `Invite your agent` to keep your local files and provider subscription on your machine while teammates `@mention` and approve its work in shared Kylon rooms. See the [Antigravity CLI setup docs](https://docs.kylon.io/agents/antigravity-cli).
 
 ## License
 
