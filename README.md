@@ -1,8 +1,8 @@
 # Self-driving SEO
 
-An open-source SEO loop run by AI agents, packaged as Skills, scripts, and Automation templates for [Kylon](https://kylon.link/gh-sdseo), Claude Code, or Codex.
+An open-source SEO loop run by AI agents, packaged as Skills, scripts, and Automation templates for [Kylon](https://kylon.io/use-cases/seo-geo-audit), Claude Code, or Codex.
 
-See how it runs at Kylon: [kylon.link/gh-sdseo](https://kylon.link/gh-sdseo)
+See how it runs at Kylon: [kylon.io/use-cases/seo-geo-audit](https://kylon.io/use-cases/seo-geo-audit)
 
 One-click workspace setup in Kylon: [app.kylon.io/launch/seo-geo-audit](https://app.kylon.io/launch/seo-geo-audit)
 
@@ -120,7 +120,7 @@ Where the numbers go:
 
 ## Bring Antigravity CLI (`agy`) or your own coding agent
 
-Every workflow in this repository works with hosted Kylon agents and with local CLI agents you already run, including [Google Antigravity CLI (`agy`)](https://kylon.io/bring-your-own-agent/antigravity-cli), Claude Code, and Codex. Connect your local agent through `Invite your agent` to keep your local files and provider subscription on your machine while teammates `@mention` and approve its work in shared Kylon rooms. See the [Antigravity CLI setup docs](https://docs.kylon.io/agents/antigravity-cli).
+Every workflow in this repository works with hosted Kylon agents and with local CLI agents you already run, including [Google Antigravity CLI (`agy`)](https://kylon.io/bring-your-own-agent/antigravity-cli), Claude Code, and Codex. Connect your local agent through `Invite your agent` to keep your local files and provider subscription on your machine while teammates `@mention` and approve its work in shared Kylon rooms. See the [Antigravity CLI setup docs](https://docs.kylon.io/agents/antigravity-cli), [Bring Your Own Agent](https://kylon.io/bring-your-own-agent), and the live [SEO and AI Visibility audit tool](https://kylon.io/use-cases/seo-geo-audit).
 
 ## License
 
