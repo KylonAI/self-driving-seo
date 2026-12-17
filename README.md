@@ -4,11 +4,22 @@ An open-source SEO loop run by AI agents, packaged as Skills, scripts, and Autom
 
 See how it runs at Kylon: [kylon.link/gh-sdseo](https://kylon.link/gh-sdseo)
 
+Run a free live V3 SEO & AI visibility audit first (no sign-up): [kylon.io/use-cases/seo-geo-audit](https://kylon.io/use-cases/seo-geo-audit)
+
 One-click workspace setup in Kylon: [app.kylon.io/launch/seo-geo-audit](https://app.kylon.io/launch/seo-geo-audit)
 
 This is the SEO system we built and run on `kylon.io` (8x non-brand Google Search Console clicks over 4 weeks, Nov 9 to Dec 6, 2026, linear scale, with non-brand queries driving clicks expanding from 9 to 51). People stay in charge of publishing: agents audit Search Console, group fixes into one daily rolling draft, and watch live pages for 14 days after release. A person clicks Publish once.
 
 Nothing in this repository holds customer data, workspace IDs, or API keys. All fixtures and examples use synthetic `example.com` data.
+
+## Start with a live V3 diagnosis
+
+Before setting up the recurring loop, you can run a free live V3 audit on [kylon.io/use-cases/seo-geo-audit](https://kylon.io/use-cases/seo-geo-audit) (or the standalone checker at [kylon.io/lp/seo-geo-check](https://kylon.io/lp/seo-geo-check)):
+
+- **Unblended scores.** Technical **SEO health** and **AI visibility readiness** are scored separately so a clean technical crawl never hides zero AI citations.
+- **Live crawler HTTP probes.** Checks both `robots.txt` and live responses for `Googlebot`, `Bingbot`, `OAI-SearchBot`, `Claude-SearchBot`, and `PerplexityBot` to catch WAF or edge blocks.
+- **12 live AI answers.** Queries search-grounded ChatGPT and Gemini on buyer questions derived from your site, separating **cited with a link** from **named without a link**.
+- **One-click handoff into this loop.** Clicking **Fix all in Kylon** (or any individual fix) launches `app.kylon.io/launch/seo-diagnosis:<scanId>` with the validated domain, unblended scores, crawler status, and priority findings pre-loaded so the agent starts directly from your audit.
 
 ## The four-step loop
 
@@ -47,9 +58,9 @@ Related open-source modules from Kylon:
 
 ### Option 1: Install as a Skill in Kylon, Claude Code, or Codex
 
-1. Copy `skills/self-driving-seo` into your agent skills folder (or install it in a Kylon workspace).
-2. Point your agent at the skill and give it your domain, brand regex (including misspellings), and Search Console export or connection.
-3. Review the proposed Keyword Desk schema and Automation schedules before enabling them.
+1. Copy `skills/self-driving-seo` into your agent skills folder (or install it in a Kylon workspace via [app.kylon.io/launch/seo-geo-audit](https://app.kylon.io/launch/seo-geo-audit) or from a live scan report).
+2. Let the agent infer your primary domain, brand regex (including misspellings), and Track 1 / Track 2 URL patterns from your pre-loaded V3 diagnosis or live sitemap, then confirm or correct its guesses on one card.
+3. Run the initial read-only baseline check (unblended SEO health, AI crawler/readiness checks, live AI answers, and Search Console scoreboard when connected) and review the proposed Keyword Desk schema and Automation schedules before enabling them.
 
 ### Option 2: Run the Python scripts locally
 
