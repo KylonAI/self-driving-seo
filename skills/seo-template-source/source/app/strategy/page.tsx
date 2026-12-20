@@ -1,0 +1,89 @@
+"use client";
+
+import { useState } from "react";
+import { Box, ImportAudit, Page, Prov, WithState } from "@/components/seo-kit";
+import { useDropRule, useUpdateStrategy } from "@/lib/seo/client";
+
+function EditableText({ label, value, onSave, placeholder }: { label: string; value: string | null; onSave: (v: string) => void; placeholder: string }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value ?? "");
+  if (!editing)
+    return (
+      <button type="button" className="text-left text-sm text-zinc-900 hover:underline" onClick={() => { setDraft(value ?? ""); setEditing(true); }} aria-label={`Edit ${label}`}>
+        {value || <span className="text-zinc-400">{placeholder}</span>}
+      </button>
+    );
+  return (
+    <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); onSave(draft); setEditing(false); }}>
+      <input autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} className="h-9 flex-1 rounded-lg border border-zinc-300 px-3 text-sm" aria-label={label} />
+      <button type="submit" className="rounded-lg bg-zinc-900 px-3 text-sm text-white">Save</button>
+    </form>
+  );
+}
+
+export default function Strategy() {
+  const update = useUpdateStrategy();
+  const drop = useDropRule();
+  return (
+    <WithState>
+      {(s) => (
+        <Page title="Strategy" sub="What the agent works toward. You and the agent both edit it; every item shows who set it.">
+          <Box title="Goal and positioning">
+            <dl className="grid gap-x-6 gap-y-3 text-sm md:grid-cols-[160px_1fr]">
+              <dt className="text-zinc-500">Goal</dt>
+              <dd className="flex flex-col gap-0.5"><EditableText label="Goal" value={s.site.goal} placeholder="Add the goal, e.g. be named when people building AI agents ask for SEO data" onSave={(goal) => update.mutate({ goal })} /><Prov who={s.site.goalBy} /></dd>
+              <dt className="text-zinc-500">Brand names</dt>
+              <dd className="flex flex-col gap-0.5"><EditableText label="Brand names" value={s.site.brandNames.join(", ")} placeholder="Add brand names" onSave={(v) => update.mutate({ brandNames: v.split(",").map((x) => x.trim()).filter(Boolean) })} /><Prov who={s.site.brandBy} /></dd>
+              <dt className="text-zinc-500">Positioning</dt>
+              <dd className="flex flex-col gap-0.5"><EditableText label="Positioning" value={s.site.positioning} placeholder="Add how you want AI to describe you" onSave={(positioning) => update.mutate({ positioning })} /><Prov who={s.site.positioningBy} /></dd>
+              <dt className="text-zinc-500">Market</dt>
+              <dd>{s.site.market === "US" ? "United States, English" : s.site.market}</dd>
+            </dl>
+          </Box>
+          <Box title="Sites AI cites instead">
+            <table className="w-full text-sm">
+              <thead><tr className="border-b border-zinc-200 text-left text-zinc-500"><th className="py-2 font-medium">Site</th><th className="py-2 font-medium">Cited in answers that leave you out</th><th className="py-2 font-medium">Added by</th></tr></thead>
+              <tbody>
+                {s.competitors.map((c) => (
+                  <tr key={c.id} className="border-b border-zinc-100 last:border-0"><td className="py-2">{c.name}</td><td className="py-2">{c.citedIn}</td><td className="py-2"><Prov who={c.addedBy} at={c.updatedAt} /></td></tr>
+                ))}
+              </tbody>
+            </table>
+          </Box>
+          <Box title="Key pages">
+            <table className="w-full text-sm">
+              <thead><tr className="border-b border-zinc-200 text-left text-zinc-500"><th className="py-2 font-medium">Page</th><th className="py-2 font-medium">Role</th><th className="py-2 font-medium">Target</th></tr></thead>
+              <tbody>{s.keyPages.map((p) => (<tr key={p.id} className="border-b border-zinc-100 last:border-0"><td className="py-2">{p.path}</td><td className="py-2 capitalize">{p.role}</td><td className="py-2">{p.target}</td></tr>))}</tbody>
+            </table>
+          </Box>
+          <Box title="Tracked questions">
+            <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-sm">
+              {s.questions.map((q) => (<li key={q.id}>{q.text} <span className="text-zinc-400">· {q.kind === "brand" ? "about you" : "buyer question"}</span></li>))}
+            </ol>
+            <p className="mt-3 text-xs text-zinc-500">Asked to ChatGPT, Gemini, Google AI Mode and Claude every Monday once the weekly check is on.</p>
+          </Box>
+          <Box title="Rules it learned">
+            {s.drive.rules.filter((r) => r.status === "active").length ? (
+              <ul className="flex flex-col gap-2 text-sm">
+                {s.drive.rules.filter((r) => r.status === "active").map((r) => (
+                  <li key={r.id} className="flex items-start justify-between gap-3">
+                    <span>{r.rule} <span className="text-xs text-zinc-400">· learned {new Date(r.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span></span>
+                    <button type="button" className="text-xs text-zinc-500 underline" onClick={() => drop.mutate({ ruleId: r.id })}>Drop</button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-zinc-500">None yet. When you approve the same kind of move 3 times in a row, it becomes a rule here and the agent stops asking. Publishing and sending always ask.</p>
+            )}
+          </Box>
+          <Box title="Research log">
+            <ul className="flex flex-col gap-2 text-sm">
+              {s.log.map((l) => (<li key={l.id} className="grid grid-cols-[72px_1fr] gap-3"><span className="text-zinc-400">{new Date(l.entryDate + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span><span>{l.summary}</span></li>))}
+            </ul>
+          </Box>
+          <Box title="Refresh from a newer audit"><ImportAudit compact /></Box>
+        </Page>
+      )}
+    </WithState>
+  );
+}

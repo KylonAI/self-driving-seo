@@ -1,0 +1,17 @@
+id: self-driving-seo
+name: Self-driving SEO
+version: 1.0.0
+category: marketing
+icon: search
+summary: An SEO engine that drives toward a goal you set: named in AI answers and found in search, with moves an agent drafts and you publish.
+description: Self-driving front page (goal and progress, your turn, done by itself, next 24 hours, learned rules), moves from proposed to measured, AI answers from ChatGPT, Gemini, Google AI Mode and Claude shown as they appeared, strategy and weekly reports. Seeds itself from a free kylon.io audit.
+trigger_phrases:
+  - set up self-driving SEO
+  - install the SEO template
+  - get named in ChatGPT answers
+  - improve my AI search visibility
+  - fix my SEO from the audit
+agent_usage: |
+  Create the App from this template, push and publish. Then follow the bundled skill skills/install-seo/SKILL.md: import the person's free audit with POST /api/import-scan (or run one), post the start card, and on Start call POST /api/start and turn on the four declared Automations.
+maintainer_notes: |
+  Ship with no rows. Never add sites, answers or workspace identifiers. Keep db/migrations, lib/seo and lib/app-definition/definition.ts aligned.

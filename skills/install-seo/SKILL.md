@@ -1,0 +1,40 @@
+---
+name: install-seo
+description: Start the Self-driving SEO App for a site, in one card. Imports the person's free kylon.io audit (or runs one), proposes a goal and the first moves, asks for the goal, brand names, competitors and how they publish on one prefilled card, then starts the four Automations. Use right after the App is installed from the self-driving-seo template, from a free audit's "Fix all in Kylon", or when someone asks to set up self-driving SEO.
+human_description: Gets your Self-driving SEO App started from your free audit with one card.
+---
+
+# Install Self-driving SEO
+
+The App is installed. This skill gets it driving. Keep it to one card and one confirmation.
+
+## 1. Import the audit
+
+- If the launch brief names an audit id (a free audit's "Fix all in Kylon" link carries it), call the App: `POST /api/import-scan { "scanId": "<id>" }` (`app api post <app_id> /api/import-scan`). It is safe to repeat.
+- No audit yet: ask for the site on the start card instead, run a free audit at https://kylon.io/use-cases/seo-geo-audit, then import its id.
+- Read `GET /api/seo` afterwards: the proposed goal (`drive.goal`, `site.goal`), the first moves, the brand names and the sites AI cites instead.
+
+## 2. One start card
+
+Send one `ui send` card in the Room, prefilled from the import. Say they are guesses.
+
+- **Goal** (text, prefilled): "Be named in N of M buyer answers by <date>" from `site.goal`.
+- **Brand names** (text, prefilled from `site.brandNames`, comma separated).
+- **Competitors to beat** (text): the products the answers recommend most. Read the captured answers; do not list review sites or forums here.
+- **How do you publish changes?** (radio): GitHub pull request (recommended when the site is in a repo you can reach), CMS draft, I'll paste changes myself.
+- **Search Console** (radio): Connect now, Later.
+- Button **Start self-driving**. Say on the card that it turns on four Automations and that publishing and emails still wait for them.
+
+## 3. On Start
+
+1. `POST /api/start` with `{ goal, goalTarget, goalOf, goalDate, brandNames, publishVia }` from the card.
+2. Turn on the four Automations the App declares (SEO: Monday check, Monday plan, daily drive, Monday report).
+3. Run the Monday plan once now, so the first moves are drafted today.
+4. If they chose Search Console now, start that connection with the connections skill.
+5. Reply in one line: the goal, the first move it will draft, and where they see it (the App's Self-driving page).
+
+## Rules
+
+- Never change the site or send anything outside Kylon without the person: moves wait under Your turn.
+- Follow learned rules only for what they cover (`drive.rules`); everything else asks.
+- Never invent numbers: every figure comes from the App or the captured answers.
