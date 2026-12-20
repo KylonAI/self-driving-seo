@@ -146,7 +146,7 @@ export async function createMove(input: MoveInput, by: Who = "agent") {
   return { id: moveId };
 }
 
-export async function updateMove(moveId: string, input: MoveInput) {
+async function applyMove(moveId: string, input: MoveInput) {
   const sets: string[] = [];
   const params: (string | number | null)[] = [];
   const set = (col: string, v: string | number | null) => {
@@ -174,6 +174,19 @@ export async function updateMove(moveId: string, input: MoveInput) {
   await executeQuery(`UPDATE seo_moves SET ${sets.join(", ")} WHERE id = ?`, [...params, moveId]);
 }
 
+/** The agent's edits to a move. A person's decision goes through decide(). */
+export async function updateMove(moveId: string, input: MoveInput) {
+  const [m] = await queryRows<DbRow>("SELECT kind, stage FROM seo_moves WHERE id = ?", [moveId]);
+  if (!m) throw new DriveError(404, "No such move.");
+  if (m.kind === "question") {
+    // The person approves the wording they see, and only their decision adds the questions.
+    if (input.targetQuestions !== undefined) throw new DriveError(409, "The wording can't change once proposed. Drop this move and propose a new one.");
+    const next = m.stage === "proposed" ? "dropped" : m.stage === "live" ? "measured" : null;
+    if (input.stage !== undefined && input.stage !== m.stage && input.stage !== next) throw new DriveError(409, "A question move goes live only when a person approves it, then to measured.");
+  }
+  await applyMove(moveId, input);
+}
+
 /**
  * A person's decision on a move. "Approve" on a proposed move starts it (drafting);
  * on a your-turn move it means they published or sent it (live). "Not now" drops it.
@@ -198,8 +211,8 @@ export async function decide(moveId: string, decision: "approved" | "not_now", b
     }
   }
   await executeQuery("INSERT INTO seo_decisions (id, site_id, move_id, kind, decision, decided_by) VALUES (?, ?, ?, ?, ?, ?)", [id(), String(m.site_id), moveId, kind, decision, by]);
-  if (decision === "not_now") await updateMove(moveId, { stage: "dropped" });
-  else await updateMove(moveId, { stage: stage === "proposed" && !addsQuestions ? "drafting" : "live" });
+  if (decision === "not_now") await applyMove(moveId, { stage: "dropped" });
+  else await applyMove(moveId, { stage: stage === "proposed" && !addsQuestions ? "drafting" : "live" });
   if (decision === "approved" && LEARNABLE[kind]) {
     const recent = await queryRows<DbRow>("SELECT kind, decision FROM seo_decisions WHERE site_id = ? ORDER BY created_at DESC LIMIT 200", [String(m.site_id)]);
     if (streak(recent, kind) >= 3) {
@@ -218,7 +231,7 @@ export async function undoActivity(activityId: string, by: string) {
   if (!a) throw new DriveError(404, "No such entry.");
   if (a.undone_at) return;
   const undo = (typeof a.undo === "string" ? JSON.parse(a.undo) : a.undo) as { moveId?: string } | null;
-  if (undo?.moveId) await updateMove(undo.moveId, { stage: "dropped" });
+  if (undo?.moveId) await applyMove(undo.moveId, { stage: "dropped" });
   await executeQuery("UPDATE seo_activity SET undone_at = now(), updated_at = now() WHERE id = ?", [activityId]);
   await executeQuery("INSERT INTO seo_decisions (id, site_id, kind, decision, decided_by) VALUES (?, ?, ?, 'undone', ?)", [id(), String(a.site_id), String(a.kind), by]);
   await executeQuery("UPDATE seo_rules SET status = 'dropped', updated_at = now() WHERE site_id = ? AND kind = ?", [String(a.site_id), String(a.kind)]);
