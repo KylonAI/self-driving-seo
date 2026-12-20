@@ -221,11 +221,11 @@ export async function startDriving(input: { goalTarget?: number; goalOf?: number
   const sid = await siteId();
   await executeQuery(
     `UPDATE seo_sites SET
-       goal_target = COALESCE(?, goal_target), goal_of = COALESCE(?, goal_of), goal_date = COALESCE(?::date, goal_date),
-       goal = COALESCE(?, goal), goal_by = CASE WHEN ? IS NULL THEN goal_by ELSE 'you' END,
-       brand_names = COALESCE(?::jsonb, brand_names), publish_via = COALESCE(?, publish_via),
+       goal_target = COALESCE(?::int, goal_target), goal_of = COALESCE(?::int, goal_of), goal_date = COALESCE(?::date, goal_date),
+       goal = COALESCE(?::text, goal), goal_by = CASE WHEN ?::text IS NULL THEN goal_by ELSE 'you' END,
+       brand_names = COALESCE(?::jsonb, brand_names), publish_via = COALESCE(?::text, publish_via),
        started_at = COALESCE(started_at, now()), updated_at = now()
-     WHERE id = ?`,
+     WHERE id = ?::text`,
     [
       input.goalTarget ?? null, input.goalOf ?? null, input.goalDate ?? null,
       input.goal ?? null, input.goal ?? null,
