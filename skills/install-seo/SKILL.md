@@ -29,7 +29,7 @@ Send one `ui send` card in the Room, prefilled from the import. Say they are gue
 
 1. `POST /api/start` with `{ goal, goalTarget, goalOf, goalDate, brandNames, publishVia }` from the card.
 2. Turn on the four Automations the App declares (SEO: Monday check, Monday plan, daily drive, Monday report).
-3. Run the Monday plan once now, so the first moves are drafted today.
+3. Run the Monday plan once now, so the first moves are drafted today. Skip its search news check this once, so the person isn't kept waiting.
 4. If they chose Search Console now, start that connection with the connections skill.
 5. Reply in one line: the goal, the first move it will draft, and where they see it (the App's Self-driving page). Add one optional line: the tracked questions were worked out from their site, and they can say "add questions from our customer calls" whenever they like. Don't put it on the start card or wait for an answer.
 

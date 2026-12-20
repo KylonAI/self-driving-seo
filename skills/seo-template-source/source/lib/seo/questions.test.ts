@@ -9,7 +9,7 @@ test("keeps clean questions, tidies spaces and drops repeats", () => {
 });
 
 test("keeps questions that contain ordinary numbers", () => {
-  for (const q of ["Is there a CRM under $1,000 a month in 2027?", "Which tools are ISO 27001 and SOC 2 certified?"]) {
+  for (const q of ["Is there a CRM under $1,000 a month in 2027?", "Which tools are ISO 27001 and SOC 2 certified?", "Best CRM for agencies 2026-2027?", "Which plan fits 50 100 200 seats?", "Which tool supports @mentions in Slack?", "最好的CRM？"]) {
     assert.deepEqual(checkNewQuestions([q]), { questions: [q] });
   }
 });

@@ -53,7 +53,7 @@ export function Pill({ status }: { status: string }) {
   return <span className={cn("inline-block rounded-md px-2 py-1 text-xs font-medium whitespace-nowrap", s.cls)}>{s.label}</span>;
 }
 
-/** Optional next step beside the buyer questions; gone once questions from calls were proposed. */
+/** Optional next step beside the buyer questions; gone while some are proposed or tracked. */
 export function AskForCallQuestions({ state }: { state: SeoState }) {
   if (state.drive.moves.some((m) => m.kind === "question") || state.questions.some((q) => q.addedBy === "agent")) return null;
   return (

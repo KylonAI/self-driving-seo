@@ -203,10 +203,14 @@ export async function decide(moveId: string, decision: "approved" | "not_now", b
   const addsQuestions = m.kind === "question" && decision === "approved";
   if (addsQuestions) {
     for (const q of newQuestions(arr(m.target_questions))) {
+      // The same question in other capitals would only be asked twice, so turn the existing one on.
+      await executeQuery("UPDATE seo_questions SET tracked = TRUE, updated_at = now() WHERE site_id = ? AND lower(text) = lower(?)", [String(m.site_id), q]);
       await executeQuery(
-        `INSERT INTO seo_questions (id, site_id, text, kind, added_by) VALUES (?, ?, ?, 'buyer', 'agent')
-         ON CONFLICT (site_id, text) DO UPDATE SET tracked = TRUE, updated_at = now()`,
-        [id(), String(m.site_id), q],
+        `INSERT INTO seo_questions (id, site_id, text, kind, added_by)
+         SELECT ?::text, ?::text, ?::text, 'buyer', 'agent'
+         WHERE NOT EXISTS (SELECT 1 FROM seo_questions WHERE site_id = ?::text AND lower(text) = lower(?::text))
+         ON CONFLICT (site_id, text) DO NOTHING`,
+        [id(), String(m.site_id), q, String(m.site_id), q],
       );
     }
   }

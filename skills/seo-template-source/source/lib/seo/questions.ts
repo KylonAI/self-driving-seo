@@ -14,8 +14,8 @@ export function checkNewQuestions(input: unknown): { questions: string[] } | { e
   if (!questions.length) return { error: "Put the exact questions to track in targetQuestions." };
   if (questions.length > MAX_NEW_QUESTIONS) return { error: `Propose at most ${MAX_NEW_QUESTIONS} questions at a time.` };
   for (const q of questions) {
-    if (q.length < 8 || q.length > 200) return { error: "Each question must be 8 to 200 characters." };
-    if (/@|https?:|www\.|\d(?:[\s().-]*\d){6,}/i.test(q)) return { error: "Reword the question without emails, links or phone numbers." };
+    if (q.length < 5 || q.length > 200) return { error: "Each question must be 5 to 200 characters." };
+    if (/\S@\S|https?:|www\.|\d(?:[\s().-]*\d){9,}/i.test(q)) return { error: "Reword the question without emails, links or phone numbers." };
   }
   return { questions };
 }

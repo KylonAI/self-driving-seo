@@ -41,7 +41,9 @@ def clean(text: str | None) -> str:
 
 
 class _DocsPage(HTMLParser):
-    """Google's page: <h2>December 2026</h2><dl><dt>December 11</dt><dd><h3 id=..>title</h3><p>..."""
+    """Google's page: <h2>December 2026</h2><dl><dt>December 11</dt><dd><h3 id=..>title</h3><p>...
+
+    Past years sit under <h2>2025 updates</h2> with the months as <h3>."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -69,9 +71,9 @@ class _DocsPage(HTMLParser):
             return
         text = clean("".join(self._buf))
         self._tag = None
-        if tag == "h2":
-            match = re.fullmatch(r"[A-Z][a-z]+ (20\d\d)", text)
-            self.year = int(match.group(1)) if match else None
+        month = re.fullmatch(r"[A-Z][a-z]+ (20\d\d)", text)
+        if tag == "h2" or (tag == "h3" and month):
+            self.year, self.day = int(month.group(1)) if month else None, None
         elif tag == "dt" and self.year:
             try:
                 self.day = datetime.strptime(f"{text} {self.year}", "%B %d %Y").date()
@@ -102,7 +104,9 @@ def parse_feed(raw: bytes) -> list[dict]:
 
 
 def parse_status(raw: bytes) -> list[dict]:
-    """An incident counts on the day of its latest update, so a finished rollout shows up again."""
+    """An incident counts on the day of its latest update, so a finished rollout shows up again.
+
+    One without an end is still running, so it is listed every week until it finishes."""
     items = []
     for incident in json.loads(raw):
         latest = incident.get("most_recent_update") or {}
@@ -112,6 +116,7 @@ def parse_status(raw: bytes) -> list[dict]:
             "title": f"{clean(incident['external_desc'])} ({'finished' if incident.get('end') else 'announced or in progress'})",
             "url": f"https://status.search.google.com/{incident['uri']}",
             "summary": clean(latest.get("text")),
+            "ongoing": not incident.get("end"),
         })
     return items
 
@@ -131,7 +136,9 @@ def fetch(url: str) -> bytes:
 
 
 def collect(today: date, days: int, get: Callable[[str], bytes] = fetch) -> dict:
-    """Items dated in the last `days` days, today not included, so weekly runs neither overlap nor skip a day."""
+    """Items dated in the last `days` days, today not included, so weekly runs neither overlap nor skip a day.
+
+    Google updates that are still running are listed whatever their date."""
     since, until = today - timedelta(days=days), today - timedelta(days=1)
     items: list[dict] = []
     failed: list[dict] = []
@@ -145,7 +152,7 @@ def collect(today: date, days: int, get: Callable[[str], bytes] = fetch) -> dict
             continue
         items += [
             {**item, "date": item["date"].isoformat(), "summary": clean(item["summary"]), "source": name}
-            for item in found if since <= item["date"] <= until
+            for item in found if item.get("ongoing") or since <= item["date"] <= until
         ]
     items.sort(key=lambda item: item["date"], reverse=True)
     return {"since": since.isoformat(), "until": until.isoformat(), "ok": not failed, "items": items, "failed": failed}

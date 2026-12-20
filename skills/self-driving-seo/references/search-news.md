@@ -4,7 +4,7 @@ Part of the Monday plan. Without the App, run it before the weekly scoreboard.
 
 ## 1. Read the official sources
 
-Run `python3 scripts/search_news.py` from this skill's folder (no key, Python 3.10+). It lists what was published in the last 7 full days:
+Run `python3 scripts/search_news.py` from this skill's folder (no key, Python 3.10+). It lists what was published in the last 7 full days, plus any Google update that is still running (`ongoing`):
 
 - [Google Search documentation changes](https://developers.google.com/search/updates), which covers AI Overviews and AI Mode
 - [Google Search Central blog](https://developers.google.com/search/blog)
@@ -22,10 +22,11 @@ For each item: does this site have that kind of page, markup, crawler rule or ma
 ## 3. Act on it
 
 - **It applies and there is something to do:** propose one move at most, as `POST /api/moves` with `kind: "other"`, so a person always decides. `title` says what to change on which page, `why` says what changed, and `evidence` has the date, the source link and what you found on the site. It counts toward the plan's limits of three new moves and three waiting.
-- **A core or spam update is announced or running:** propose nothing. Write it in the plan, and don't blame or credit a page change for traffic moves until it has finished.
+- **A core or spam update is announced or running:** propose nothing. Name it in the log line below, and don't blame or credit a page change for traffic moves until it has finished.
+- **It applies but three moves are already waiting:** log its title and source link as "waiting for room". At the next plan, propose it before anything new.
 - **Nothing applies:** propose nothing.
 
-Skip anything an existing move or activity entry already covers.
+Skip anything that already has a move or that you already checked and ruled out.
 
 ## 4. Leave one line
 

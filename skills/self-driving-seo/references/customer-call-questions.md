@@ -23,7 +23,7 @@ Ask one question: where are the call notes, and from when? Suggest the last 90 d
 
 ## 4. Let the person decide
 
-Propose one move with the best questions, five at most: `POST /api/moves`
+Propose one move with the best questions, five at most: `POST /api/moves`. If the App's API docs don't list the kind `question`, it is an older version: update it first (INSTALL.md).
 
 ```json
 {
