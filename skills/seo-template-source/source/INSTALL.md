@@ -6,4 +6,6 @@ This App starts empty. An Agent in the Room follows the `install-seo` skill (in 
 2. Post the start card (goal, brand names, competitors, how they publish).
 3. On Start: `POST /api/start` with the card's answers, then turn on the four Automations (SEO: Monday check, Monday plan, daily drive, Monday report).
 
+Later, if the person asks for questions from their customer calls, propose them as a move of kind `question`. Approving it starts tracking them.
+
 Everything that changes the site or sends an email waits for a person: moves reach them under Your turn.

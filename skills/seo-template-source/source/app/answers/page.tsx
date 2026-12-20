@@ -3,7 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import AiAnswerScreens, { type CapturedAnswer } from "@/components/ai-answer-screen";
-import { Page, Pill, WithState } from "@/components/seo-kit";
+import { AskForCallQuestions, Page, Pill, WithState } from "@/components/seo-kit";
 
 const ENGINES = ["chatgpt", "gemini", "google_ai_mode", "claude"];
 const NAME: Record<string, string> = { chatgpt: "ChatGPT", gemini: "Gemini", google_ai_mode: "Google AI Mode", claude: "Claude" };
@@ -38,6 +38,7 @@ function Answers() {
                 </tbody>
               </table>
             </div>
+            <AskForCallQuestions state={s} />
             {open >= 0 && questions[open] && (
               <section>
                 <h2 className="mb-1 text-base font-semibold text-zinc-900">{questions[open]}</h2>

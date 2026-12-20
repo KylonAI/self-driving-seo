@@ -62,7 +62,7 @@ export interface SeoState {
   drive: SeoDrive;
 }
 
-export type MoveKind = "page" | "listing" | "fix" | "other";
+export type MoveKind = "page" | "listing" | "fix" | "question" | "other";
 export type MoveStage = "proposed" | "drafting" | "your_turn" | "live" | "measured" | "dropped";
 export interface SeoMove {
   id: string;

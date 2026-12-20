@@ -32,4 +32,8 @@ Use this skill to stand up a human-in-the-loop SEO system for a website using Go
    - Weekly four-track scoreboard (`automations/weekly-four-track-scoreboard.md`)
    Confirm the publishing workflow (Git PR, CMS draft, or preview deploy) and keep every live change behind human Publish approval.
 
-See `references/four-tracks.md` for exact classification criteria and safe auto-fix lanes.
+## References
+
+- `references/four-tracks.md`: exact classification criteria and safe auto-fix lanes.
+- `references/search-news.md`: the weekly check of official Google and Bing search news. Read it for every Monday plan.
+- `references/customer-call-questions.md`: buyer questions from the person's own customer calls. Optional; read it only when they ask.

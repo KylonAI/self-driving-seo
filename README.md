@@ -44,6 +44,7 @@ To see what actually moves non-brand search instead of mixing everything togethe
 | Path | What it contains |
 | --- | --- |
 | [skills/self-driving-seo](skills/self-driving-seo/) | Installable Agent Skill (`SKILL.md`), four-track rules, and portable SEO Keyword Desk schema |
+| [skills/self-driving-seo/scripts/search_news.py](skills/self-driving-seo/scripts/search_news.py) | Lists what Google (including AI Overviews and AI Mode) and Bing officially published about search this week, with dates and links. No key needed |
 | [scripts/weekly_scoreboard.py](scripts/weekly_scoreboard.py) | Parameterized Python script that filters brand queries, classifies Tracks 1/2/4, and computes 4-week non-brand multipliers from Search Console data |
 | [scripts/watch_guardrail.py](scripts/watch_guardrail.py) | 14-day post-publish live page verifier (HTTP 200, title, meta description, canonical, JSON-LD) and traffic regression detector |
 | [automations](automations/) | Portable Automation templates for the daily rolling auto-fix draft and the weekly four-track scoreboard |
@@ -79,6 +80,9 @@ python3 scripts/weekly_scoreboard.py \
 python3 scripts/watch_guardrail.py \
   --baseline tests/fixtures/watch_sample.json \
   --dry-run
+
+# List this week's official Google and Bing search news
+python3 skills/self-driving-seo/scripts/search_news.py
 ```
 
 ## AI search numbers (AI Overviews and AI Mode)
@@ -113,6 +117,14 @@ The examples use `type: web`. AI traffic from image and Lens searches is reporte
 Where the numbers go:
 - `scripts/weekly_scoreboard.py`: in each week put `"ai_totals"`, `"ai"` and `"site_totals"`. Raw API responses work as they are; a failed request goes in as `{"ok": false, "error": "..."}`. Each week then gets an `ai_search` block: AI clicks, impressions, CTR, share of site impressions, top AI pages. The output gets an `ai_search_trend` (first vs last full week; a week that starts before 2026-05-18 is marked `partial_window` and never used as either end; if the latest week failed the trend says `stale`) and an `ai_errors` list when any AI source failed. AI errors don't change the exit code, because the main non-brand curve is still valid. A top-level `"ai_pages"` list adds `tracks_ai`, the four-track split for AI traffic. Track 4 uses the position from the overall `pages` rows, since AI rows have none, and is marked `partial` if some AI pages have no position there. Without `ai_totals` the week falls back to adding up page rows, says `totals_basis: "page_rows"`, and gives no share.
 - `scripts/watch_guardrail.py`: add `baseline_ai_clicks_7d`, `current_ai_clicks_7d`, `baseline_ai_impr_7d`, `current_ai_impr_7d` (or `ai_gsc_error`) to a watch item and it gets an `ai_traffic_check` with the same window, lag and 25% drop rule as the main traffic check. Alerts start with "AI ". A failed AI request makes the run `ok: false`.
+
+## Questions from your customer calls (optional)
+
+The audit works out buyer questions from your website. If you want the ones buyers really ask, tell the agent "add questions from our customer calls" and point it to your notes. It reads only those, rewrites what it finds without names, companies or quotes, and shows you at most five questions. They are tracked only after you approve the exact wording. See [customer-call-questions.md](skills/self-driving-seo/references/customer-call-questions.md).
+
+## Weekly Google and AI search news
+
+Every Monday the plan starts by reading four official sources: Google's search documentation changes, Search Central blog and status dashboard, and the Bing Webmaster blog. When something affects your site it becomes one proposed move with the source link, and you decide. Most weeks it proposes nothing. ChatGPT, Claude and Perplexity publish no dated feed of search changes, so they aren't covered. See [search-news.md](skills/self-driving-seo/references/search-news.md).
 
 ## Guardrails built in
 

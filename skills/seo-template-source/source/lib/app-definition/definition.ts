@@ -29,7 +29,7 @@ export const appDefinition: AppDefinition = {
     name: "Self-driving SEO",
     description:
       "Keeps a site's SEO strategy, what AI apps answer about it, and the fixes an agent drafts and you publish, starting from the free kylon.io audit.",
-    version: "1.0.0",
+    version: "1.1.0",
     baseUrl: "https://replace-with-real-kylon-app-url.invalid",
   },
   entities: [
@@ -136,10 +136,10 @@ export const appDefinition: AppDefinition = {
       id: "moves",
       label: "Move",
       pluralLabel: "Moves",
-      description: "One piece of work toward the goal (a page, a listing, a fix): proposed, drafting, your turn, live, measured. Keeps the evidence and the measured result.",
+      description: "One piece of work toward the goal (a page, a listing, a fix, questions to track): proposed, drafting, your turn, live, measured. Keeps the evidence and the measured result.",
       titleField: "title",
       table: "seo_moves",
-      fields: [text("title", "Move", 360), select("kind", "Kind", ["page", "listing", "fix", "other"]), select("stage", "Stage", ["proposed", "drafting", "your_turn", "live", "measured", "dropped"]), text("evidence", "Evidence", 320), text("ask", "Ask", 240), { key: "action_url", label: "Link", type: "url", width: 200 }, text("result", "Result", 260), who],
+      fields: [text("title", "Move", 360), select("kind", "Kind", ["page", "listing", "fix", "question", "other"]), select("stage", "Stage", ["proposed", "drafting", "your_turn", "live", "measured", "dropped"]), text("evidence", "Evidence", 320), text("ask", "Ask", 240), { key: "action_url", label: "Link", type: "url", width: 200 }, text("result", "Result", 260), who],
     }),
     entity({
       id: "decisions",
@@ -171,9 +171,9 @@ export const appDefinition: AppDefinition = {
   ],
   openapi: {
     paths: {
-      "/api/moves": { post: { summary: "Propose a move", description: "Agent: { kind: page|listing|fix|other, title, why?, evidence?, targetQuestions?: string[], stage?: proposed|drafting|your_turn }. Proposed moves show under Your turn with Go ahead / Not now.", requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["title"], properties: { kind: { type: "string" }, title: { type: "string" }, why: { type: "string" }, evidence: { type: "string" }, targetQuestions: { type: "array", items: { type: "string" } }, stage: { type: "string" } } } } } }, responses: { "201": { description: "{ id }" } } } },
+      "/api/moves": { post: { summary: "Propose a move", description: "Agent: { kind: page|listing|fix|question|other, title, why?, evidence?, targetQuestions?: string[], stage?: proposed|drafting|your_turn }. Proposed moves show under Your turn with Go ahead / Not now. kind question: targetQuestions holds the 1 to 5 exact buyer questions to start tracking, without names, companies or contact details; approving adds them.", requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["title"], properties: { kind: { type: "string" }, title: { type: "string" }, why: { type: "string" }, evidence: { type: "string" }, targetQuestions: { type: "array", items: { type: "string" } }, stage: { type: "string" } } } } } }, responses: { "201": { description: "{ id }" } } } },
       "/api/moves/{moveId}": { patch: { summary: "Update a move", description: "Agent: move it along. Set stage your_turn with ask, actionLabel and actionUrl (the draft or email to review); live when a person published; measured with namedAfter and result after a Monday check.", parameters: [{ name: "moveId", in: "path", required: true, schema: { type: "string" } }], requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } }, responses: { "200": { description: "Saved" } } } },
-      "/api/moves/{moveId}/decide": { post: { summary: "A person decides on a move", description: "{ decision: approved | not_now }. Three same approvals in a row on a learnable kind become a rule.", parameters: [{ name: "moveId", in: "path", required: true, schema: { type: "string" } }], requestBody: { required: true, content: { "application/json": { schema: { type: "object", properties: { decision: { type: "string" } } } } } }, responses: { "200": { description: "Saved" } } } },
+      "/api/moves/{moveId}/decide": { post: { summary: "A person decides on a move", description: "{ decision: approved | not_now }. Three same approvals in a row on a learnable kind become a rule. Approving a question move starts tracking its questions.", parameters: [{ name: "moveId", in: "path", required: true, schema: { type: "string" } }], requestBody: { required: true, content: { "application/json": { schema: { type: "object", properties: { decision: { type: "string" } } } } } }, responses: { "200": { description: "Saved" } } } },
       "/api/activity": { post: { summary: "Log something done by itself", description: "Agent: { kind, text, detail?, undo?: { moveId } }. Shown under Done by itself; undo drops the move and any rule of that kind.", requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["kind", "text"] } } } }, responses: { "201": { description: "Logged" } } } },
       "/api/plan": { put: { summary: "Replace the Next 24 hours plan", description: "Agent: { items: [{ atLabel, text }] }, at most 8.", requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } }, responses: { "200": { description: "Saved" } } } },
       "/api/start": { post: { summary: "Start self-driving with the start card's answers", description: "{ goal?, goalTarget?, goalOf?, goalDate?: YYYY-MM-DD, brandNames?: string[], publishVia?: github|cms|manual }. Marks the site as started.", requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } }, responses: { "200": { description: "Started" } } } },
@@ -207,19 +207,19 @@ export const appDefinition: AppDefinition = {
       target: {
         kind: "prompt",
         message:
-          "Use the self-driving-seo skill. In the Self-driving SEO App, ask every tracked Question to ChatGPT and Gemini (consumer pages: treg.ai-search.chatgpt.scrape, treg.ai-search.gemini.scrape), Google AI Mode (cloro.google.serp.ai_mode) and Claude (API with web search). Save one Answer check and every AI answer with full text, sources and standing. For each live move, count how many of its target questions now name the brand, set namedAfter and a one-line result, and move it to measured once two checks have passed. Log what you did with POST /api/activity.",
+          "Use the self-driving-seo skill. In the Self-driving SEO App, ask every tracked Question to ChatGPT and Gemini (consumer pages: treg.ai-search.chatgpt.scrape, treg.ai-search.gemini.scrape), Google AI Mode (cloro.google.serp.ai_mode) and Claude (API with web search). Save one Answer check and every AI answer with full text, sources and standing; its buyer_answers and buyer_named count only the buyer Questions from the audit, so the goal keeps meaning the same thing. For a live question move, write how many answers to its questions name the brand today as the result and move it to measured. For every other live move, count how many of its target questions now name the brand, set namedAfter and a one-line result, and move it to measured once two checks have passed. Log what you did with POST /api/activity.",
       },
       delivery: { publish: false },
     },
     {
       key: "seo-plan",
       name: "SEO: Monday plan",
-      description: "Proposes up to three moves toward the goal from the latest answers, site problems and Search Console.",
+      description: "Checks the week's official Google and Bing search news, then proposes up to three moves toward the goal from the news, the latest answers, site problems and Search Console.",
       trigger: { kind: "cron", expr: "0 9 * * 1" },
       target: {
         kind: "prompt",
         message:
-          "Use the self-driving-seo skill. Read the Self-driving SEO App's goal, latest answers, open site problems, rules and Search Console (if connected). Propose at most three new moves (POST /api/moves) that most help the goal, each with evidence and target questions; keep at most three waiting for a person. Follow learned rules: what a rule covers, do by itself and log it with undo. Replace the Next 24 hours plan (PUT /api/plan).",
+          "Use the self-driving-seo skill. Read the Self-driving SEO App's goal, latest answers, open site problems, rules and Search Console (if connected). Check the week's official search news as references/search-news.md in the skill says; news that affects this site can be one of the moves, always as kind other so a person decides. Propose at most three new moves (POST /api/moves) that most help the goal, each with evidence and target questions; keep at most three waiting for a person. Follow learned rules: what a rule covers, do by itself and log it with undo. Replace the Next 24 hours plan (PUT /api/plan).",
       },
       delivery: { publish: false },
     },
@@ -231,7 +231,7 @@ export const appDefinition: AppDefinition = {
       target: {
         kind: "prompt",
         message:
-          "Use the self-driving-seo skill. For moves in drafting, write the change into today's single rolling draft (GitHub PR, CMS draft, or a paste-ready file, as the site's publish setting says; never robots.txt, deleting pages or tracking), draft listing outreach as an email Draft Card, then set the move to your_turn with ask, actionLabel and actionUrl. Watch live moves daily for 14 days (page up, tags intact, Search Console not down over 25%); alert with Revert or Keep watching only on a confirmed break. Log what you did by itself and refresh the plan.",
+          "Use the self-driving-seo skill. For moves in drafting, write the change into today's single rolling draft (GitHub PR, CMS draft, or a paste-ready file, as the site's publish setting says; never robots.txt, deleting pages or tracking), draft listing outreach as an email Draft Card, then set the move to your_turn with ask, actionLabel and actionUrl. Watch live moves (not question moves) daily for 14 days (page up, tags intact, Search Console not down over 25%); alert with Revert or Keep watching only on a confirmed break. Log what you did by itself and refresh the plan.",
       },
       delivery: { publish: true },
     },

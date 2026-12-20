@@ -53,6 +53,16 @@ export function Pill({ status }: { status: string }) {
   return <span className={cn("inline-block rounded-md px-2 py-1 text-xs font-medium whitespace-nowrap", s.cls)}>{s.label}</span>;
 }
 
+/** Optional next step beside the buyer questions; gone once questions from calls were proposed. */
+export function AskForCallQuestions({ state }: { state: SeoState }) {
+  if (state.drive.moves.some((m) => m.kind === "question") || state.questions.some((q) => q.addedBy === "agent")) return null;
+  return (
+    <p className="mt-3 text-xs text-zinc-500">
+      These questions were worked out from your site. Want the ones buyers really ask? Tell the agent in this Room &ldquo;add questions from our customer calls&rdquo;. It reads only the calls you point it to, and you approve the wording first.
+    </p>
+  );
+}
+
 /** Shown when the App has no site yet: paste the free audit's id or link. */
 export function ImportAudit({ compact = false }: { compact?: boolean }) {
   const [value, setValue] = useState("");

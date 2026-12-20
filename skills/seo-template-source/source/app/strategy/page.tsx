@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Box, ImportAudit, Page, Prov, WithState } from "@/components/seo-kit";
+import { AskForCallQuestions, Box, ImportAudit, Page, Prov, WithState } from "@/components/seo-kit";
 import { useDropRule, useUpdateStrategy } from "@/lib/seo/client";
 
 function EditableText({ label, value, onSave, placeholder }: { label: string; value: string | null; onSave: (v: string) => void; placeholder: string }) {
@@ -58,9 +58,10 @@ export default function Strategy() {
           </Box>
           <Box title="Tracked questions">
             <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-sm">
-              {s.questions.map((q) => (<li key={q.id}>{q.text} <span className="text-zinc-400">· {q.kind === "brand" ? "about you" : "buyer question"}</span></li>))}
+              {s.questions.map((q) => (<li key={q.id}>{q.text} <span className="text-zinc-400">· {q.kind === "brand" ? "about you" : "buyer question"}{q.addedBy === "agent" ? " you approved" : ""}</span></li>))}
             </ol>
             <p className="mt-3 text-xs text-zinc-500">Asked to ChatGPT, Gemini, Google AI Mode and Claude every Monday once the weekly check is on.</p>
+            <AskForCallQuestions state={s} />
           </Box>
           <Box title="Rules it learned">
             {s.drive.rules.filter((r) => r.status === "active").length ? (
