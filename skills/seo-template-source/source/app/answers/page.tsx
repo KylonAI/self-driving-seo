@@ -1,0 +1,60 @@
+"use client";
+
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense } from "react";
+import AiAnswerScreens, { type CapturedAnswer } from "@/components/ai-answer-screen";
+import { Page, Pill, WithState } from "@/components/seo-kit";
+
+const ENGINES = ["chatgpt", "gemini", "google_ai_mode", "claude"];
+const NAME: Record<string, string> = { chatgpt: "ChatGPT", gemini: "Gemini", google_ai_mode: "Google AI Mode", claude: "Claude" };
+const TONE: Record<string, { label: string; tone: "good" | "mid" | "bad" | "neutral" }> = {
+  cited: { label: "Cited", tone: "good" },
+  mentioned: { label: "Named, no link", tone: "mid" },
+  absent: { label: "Not named", tone: "bad" },
+  error: { label: "Not captured", tone: "neutral" },
+};
+
+function Answers() {
+  const params = useSearchParams();
+  const router = useRouter();
+  const open = Number(params.get("q") ?? "-1");
+  return (
+    <WithState>
+      {(s) => {
+        const questions = [...new Set(s.answers.map((a) => a.question))];
+        const rows = (q: string) => s.answers.filter((a) => a.question === q) as unknown as CapturedAnswer[];
+        return (
+          <Page title="AI answers" sub="Every tracked question in every app. Open a question to see each answer as it appeared.">
+            <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white">
+              <table className="w-full min-w-[720px] text-sm">
+                <thead><tr className="border-b border-zinc-200 text-left text-zinc-500"><th className="p-3 font-medium">Question</th>{ENGINES.map((e) => <th key={e} className="p-3 font-medium">{NAME[e]}</th>)}</tr></thead>
+                <tbody>
+                  {questions.map((q, i) => (
+                    <tr key={q} className={`cursor-pointer border-b border-zinc-100 last:border-0 hover:bg-zinc-50 ${open === i ? "bg-zinc-50" : ""}`} onClick={() => router.replace(`/answers?q=${open === i ? -1 : i}`, { scroll: false })}>
+                      <td className="max-w-[360px] p-3">{q}</td>
+                      {ENGINES.map((e) => { const a = s.answers.find((x) => x.question === q && x.engine === e); return <td key={e} className="p-3">{a ? <Pill status={a.status} /> : <span className="text-zinc-300">—</span>}</td>; })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {open >= 0 && questions[open] && (
+              <section>
+                <h2 className="mb-1 text-base font-semibold text-zinc-900">{questions[open]}</h2>
+                <AiAnswerScreens answers={rows(questions[open])} brandNames={s.site.brandNames} ownDomain={s.site.domain} standingOf={(a) => TONE[a.status ?? "error"] ?? TONE.error} />
+              </section>
+            )}
+          </Page>
+        );
+      }}
+    </WithState>
+  );
+}
+
+export default function AnswersPage() {
+  return (
+    <Suspense>
+      <Answers />
+    </Suspense>
+  );
+}

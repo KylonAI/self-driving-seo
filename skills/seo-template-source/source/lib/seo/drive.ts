@@ -1,0 +1,236 @@
+import "server-only";
+
+import { randomUUID } from "node:crypto";
+import { executeQuery, queryRows, type DbRow } from "@/lib/db";
+import type { MoveKind, MoveStage, RuleProgress, SeoDrive, SeoMove, Who } from "./types";
+
+const id = () => randomUUID().replace(/-/g, "").slice(0, 16);
+const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : v == null ? null : String(v));
+const arr = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : typeof v === "string" ? (JSON.parse(v) as string[]) : []);
+
+/**
+ * Kinds of decision that can become a rule after three same approvals in a row.
+ * Publishing, sending and anything touching the live site never can.
+ */
+export const LEARNABLE: Record<string, { label: string; rule: string }> = {
+  "propose:listing": { label: "Add a site AI cites to get listed on", rule: "Add sites AI cites in answers that leave you out to the listing targets without asking." },
+  "propose:fix": { label: "Put a site problem into the daily draft", rule: "Put new site problems straight into the daily draft without asking first." },
+  "propose:page": { label: "Start drafting a page for a lost question", rule: "Start drafting a page when a buyer question is lost in 3 or more apps, without asking first." },
+  "add:question": { label: "Add a question from Search Console", rule: "Track new buyer questions from Search Console without asking." },
+};
+
+export async function loadDrive(siteId: string, site: DbRow): Promise<SeoDrive> {
+  const [moves, rules, activity, plan, decisions, activityWeek] = await Promise.all([
+    queryRows<DbRow>("SELECT * FROM seo_moves WHERE site_id = ? AND stage <> 'dropped' ORDER BY created_at", [siteId]),
+    queryRows<DbRow>("SELECT * FROM seo_rules WHERE site_id = ? ORDER BY created_at DESC", [siteId]),
+    queryRows<DbRow>("SELECT * FROM seo_activity WHERE site_id = ? ORDER BY created_at DESC LIMIT 20", [siteId]),
+    queryRows<DbRow>("SELECT * FROM seo_plan WHERE site_id = ? ORDER BY position, created_at", [siteId]),
+    queryRows<DbRow>("SELECT kind, decision, created_at FROM seo_decisions WHERE site_id = ? ORDER BY created_at DESC LIMIT 200", [siteId]),
+    queryRows<DbRow>("SELECT count(*)::int AS n FROM seo_activity WHERE site_id = ? AND created_at > now() - interval '7 days' AND undone_at IS NULL", [siteId]),
+  ]);
+  const ruleKinds = new Set(rules.filter((r) => r.status === "active").map((r) => String(r.kind)));
+  const ruleProgress: RuleProgress[] = Object.entries(LEARNABLE)
+    .filter(([kind]) => !ruleKinds.has(kind))
+    .map(([kind, v]) => ({ kind, label: v.label, streak: streak(decisions, kind) }));
+  const startedAt = iso(site.started_at);
+  const weekDecisions = decisions.filter((d) => Date.now() - new Date(String(d.created_at)).getTime() < 7 * 86400_000).length;
+  const done = Number(activityWeek[0]?.n ?? 0);
+  const fullWeek = startedAt ? Date.now() - new Date(startedAt).getTime() >= 7 * 86400_000 : false;
+  return {
+    goal: {
+      target: site.goal_target == null ? null : Number(site.goal_target),
+      of: site.goal_of == null ? null : Number(site.goal_of),
+      date: site.goal_date ? String(iso(site.goal_date)).slice(0, 10) : null,
+      startedAt,
+      publishVia: (site.publish_via as string) ?? null,
+    },
+    moves: moves.map(toMove),
+    rules: rules.map((r) => ({ id: String(r.id), kind: String(r.kind), rule: String(r.rule), learnedBy: (r.learned_by as string) ?? null, status: String(r.status), createdAt: iso(r.created_at) ?? "" })),
+    ruleProgress,
+    activity: activity.map((a) => ({ id: String(a.id), kind: String(a.kind), text: String(a.text), detail: (a.detail as string) ?? null, canUndo: a.undo != null && a.undone_at == null, undoneAt: iso(a.undone_at), createdAt: iso(a.created_at) ?? "" })),
+    plan: plan.map((p) => ({ id: String(p.id), atLabel: String(p.at_label), text: String(p.text) })),
+    doneByItselfWeek: done,
+    tookOverPct: fullWeek && weekDecisions + done > 0 ? Math.round((weekDecisions / (weekDecisions + done)) * 100) : null,
+  };
+}
+
+/** Approvals of this kind in a row, newest first, stopping at the first other decision of the kind. */
+function streak(decisions: DbRow[], kind: string) {
+  let n = 0;
+  for (const d of decisions) {
+    if (d.kind !== kind) continue;
+    if (d.decision !== "approved") break;
+    n++;
+  }
+  return n;
+}
+
+function toMove(r: DbRow): SeoMove {
+  return {
+    id: String(r.id),
+    kind: r.kind as MoveKind,
+    title: String(r.title),
+    why: (r.why as string) ?? null,
+    evidence: (r.evidence as string) ?? null,
+    targetQuestions: arr(r.target_questions),
+    stage: r.stage as MoveStage,
+    ask: (r.ask as string) ?? null,
+    actionLabel: (r.action_label as string) ?? null,
+    actionUrl: (r.action_url as string) ?? null,
+    liveAt: iso(r.live_at),
+    namedBefore: r.named_before == null ? null : Number(r.named_before),
+    namedAfter: r.named_after == null ? null : Number(r.named_after),
+    result: (r.result as string) ?? null,
+    addedBy: r.added_by as Who,
+    createdAt: iso(r.created_at) ?? "",
+    updatedAt: iso(r.updated_at) ?? "",
+  };
+}
+
+export class DriveError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+async function siteId(): Promise<string> {
+  const [site] = await queryRows<DbRow>("SELECT id FROM seo_sites ORDER BY created_at LIMIT 1");
+  if (!site) throw new DriveError(404, "Import an audit first.");
+  return String(site.id);
+}
+
+export async function logActivity(input: { kind: string; text: string; detail?: string | null; undo?: unknown }) {
+  const sid = await siteId();
+  await executeQuery("INSERT INTO seo_activity (id, site_id, kind, text, detail, undo) VALUES (?, ?, ?, ?, ?, ?)", [
+    id(), sid, input.kind.slice(0, 64), input.text.slice(0, 500), input.detail?.slice(0, 1000) ?? null, input.undo == null ? null : JSON.stringify(input.undo),
+  ]);
+}
+
+export interface MoveInput {
+  kind?: MoveKind;
+  title?: string;
+  why?: string | null;
+  evidence?: string | null;
+  targetQuestions?: string[];
+  stage?: MoveStage;
+  ask?: string | null;
+  actionLabel?: string | null;
+  actionUrl?: string | null;
+  namedBefore?: number | null;
+  namedAfter?: number | null;
+  result?: string | null;
+}
+
+const STAGES: MoveStage[] = ["proposed", "drafting", "your_turn", "live", "measured", "dropped"];
+const KINDS: MoveKind[] = ["page", "listing", "fix", "other"];
+
+export async function createMove(input: MoveInput, by: Who = "agent") {
+  const sid = await siteId();
+  if (!input.title?.trim()) throw new DriveError(400, "A move needs a title.");
+  const kind = KINDS.includes(input.kind as MoveKind) ? input.kind! : "other";
+  const stage = STAGES.includes(input.stage as MoveStage) ? input.stage! : "proposed";
+  const moveId = id();
+  await executeQuery(
+    "INSERT INTO seo_moves (id, site_id, kind, title, why, evidence, target_questions, stage, ask, action_label, action_url, named_before, added_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    [moveId, sid, kind, input.title.trim().slice(0, 300), input.why ?? null, input.evidence ?? null, JSON.stringify(input.targetQuestions ?? []), stage, input.ask ?? null, input.actionLabel ?? null, input.actionUrl ?? null, input.namedBefore ?? null, by],
+  );
+  return { id: moveId };
+}
+
+export async function updateMove(moveId: string, input: MoveInput) {
+  const sets: string[] = [];
+  const params: (string | number | null)[] = [];
+  const set = (col: string, v: string | number | null) => {
+    sets.push(`${col} = ?`);
+    params.push(v);
+  };
+  if (input.title !== undefined) set("title", String(input.title).slice(0, 300));
+  if (input.why !== undefined) set("why", input.why);
+  if (input.evidence !== undefined) set("evidence", input.evidence);
+  if (input.targetQuestions !== undefined) set("target_questions", JSON.stringify(input.targetQuestions));
+  if (input.stage !== undefined) {
+    if (!STAGES.includes(input.stage)) throw new DriveError(400, `Stage must be one of ${STAGES.join(", ")}.`);
+    set("stage", input.stage);
+    if (input.stage === "live") sets.push("live_at = COALESCE(live_at, now())");
+    if (input.stage === "measured") sets.push("result_checked_at = now()");
+  }
+  if (input.ask !== undefined) set("ask", input.ask);
+  if (input.actionLabel !== undefined) set("action_label", input.actionLabel);
+  if (input.actionUrl !== undefined) set("action_url", input.actionUrl);
+  if (input.namedBefore !== undefined) set("named_before", input.namedBefore);
+  if (input.namedAfter !== undefined) set("named_after", input.namedAfter);
+  if (input.result !== undefined) set("result", input.result);
+  if (!sets.length) return;
+  sets.push("updated_at = now()");
+  await executeQuery(`UPDATE seo_moves SET ${sets.join(", ")} WHERE id = ?`, [...params, moveId]);
+}
+
+/**
+ * A person's decision on a move. "Approve" on a proposed move starts it (drafting);
+ * on a your-turn move it means they published or sent it (live). "Not now" drops it.
+ * Three same approvals in a row on a learnable kind become a rule.
+ */
+export async function decide(moveId: string, decision: "approved" | "not_now", by: string) {
+  const [m] = await queryRows<DbRow>("SELECT * FROM seo_moves WHERE id = ?", [moveId]);
+  if (!m) throw new DriveError(404, "No such move.");
+  const stage = String(m.stage) as MoveStage;
+  if (stage !== "proposed" && stage !== "your_turn") throw new DriveError(409, "This move isn't waiting for a decision.");
+  const kind = `${stage === "proposed" ? "propose" : "publish"}:${m.kind}`;
+  await executeQuery("INSERT INTO seo_decisions (id, site_id, move_id, kind, decision, decided_by) VALUES (?, ?, ?, ?, ?, ?)", [id(), String(m.site_id), moveId, kind, decision, by]);
+  if (decision === "not_now") await updateMove(moveId, { stage: "dropped" });
+  else await updateMove(moveId, { stage: stage === "proposed" ? "drafting" : "live" });
+  if (decision === "approved" && LEARNABLE[kind]) {
+    const recent = await queryRows<DbRow>("SELECT kind, decision FROM seo_decisions WHERE site_id = ? ORDER BY created_at DESC LIMIT 200", [String(m.site_id)]);
+    if (streak(recent, kind) >= 3) {
+      await executeQuery(
+        `INSERT INTO seo_rules (id, site_id, kind, rule, learned_by) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (site_id, kind) DO UPDATE SET status = 'active', rule = EXCLUDED.rule, learned_by = EXCLUDED.learned_by, updated_at = now()`,
+        [id(), String(m.site_id), kind, LEARNABLE[kind].rule, by],
+      );
+    }
+  }
+}
+
+/** Undo something the agent did by itself; it also drops a rule of that kind, so it asks again. */
+export async function undoActivity(activityId: string, by: string) {
+  const [a] = await queryRows<DbRow>("SELECT * FROM seo_activity WHERE id = ?", [activityId]);
+  if (!a) throw new DriveError(404, "No such entry.");
+  if (a.undone_at) return;
+  const undo = (typeof a.undo === "string" ? JSON.parse(a.undo) : a.undo) as { moveId?: string } | null;
+  if (undo?.moveId) await updateMove(undo.moveId, { stage: "dropped" });
+  await executeQuery("UPDATE seo_activity SET undone_at = now(), updated_at = now() WHERE id = ?", [activityId]);
+  await executeQuery("INSERT INTO seo_decisions (id, site_id, kind, decision, decided_by) VALUES (?, ?, ?, 'undone', ?)", [id(), String(a.site_id), String(a.kind), by]);
+  await executeQuery("UPDATE seo_rules SET status = 'dropped', updated_at = now() WHERE site_id = ? AND kind = ?", [String(a.site_id), String(a.kind)]);
+}
+
+export async function dropRule(ruleId: string) {
+  await executeQuery("UPDATE seo_rules SET status = 'dropped', updated_at = now() WHERE id = ?", [ruleId]);
+}
+
+export async function replacePlan(items: { atLabel: string; text: string }[]) {
+  const sid = await siteId();
+  await executeQuery("DELETE FROM seo_plan WHERE site_id = ?", [sid]);
+  let i = 0;
+  for (const item of items.slice(0, 8)) {
+    await executeQuery("INSERT INTO seo_plan (id, site_id, at_label, text, position) VALUES (?, ?, ?, ?, ?)", [id(), sid, item.atLabel.slice(0, 64), item.text.slice(0, 400), i++]);
+  }
+}
+
+/** The start card's answers: goal, brand, how they publish. Marks the site as started. */
+export async function startDriving(input: { goalTarget?: number; goalOf?: number; goalDate?: string; brandNames?: string[]; publishVia?: string; goal?: string }, by: string) {
+  const sid = await siteId();
+  await executeQuery(
+    `UPDATE seo_sites SET
+       goal_target = COALESCE(?, goal_target), goal_of = COALESCE(?, goal_of), goal_date = COALESCE(?::date, goal_date),
+       goal = COALESCE(?, goal), goal_by = CASE WHEN ? IS NULL THEN goal_by ELSE 'you' END,
+       brand_names = COALESCE(?::jsonb, brand_names), publish_via = COALESCE(?, publish_via),
+       started_at = COALESCE(started_at, now()), updated_at = now()
+     WHERE id = ?`,
+    [
+      input.goalTarget ?? null, input.goalOf ?? null, input.goalDate ?? null,
+      input.goal ?? null, input.goal ?? null,
+      input.brandNames ? JSON.stringify(input.brandNames.slice(0, 10)) : null, input.publishVia ?? null, sid,
+    ],
+  );
+  await executeQuery("INSERT INTO seo_decisions (id, site_id, kind, decision, decided_by) VALUES (?, ?, 'start', 'approved', ?)", [id(), sid, by]);
+}
