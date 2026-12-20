@@ -22,6 +22,7 @@ function Answers() {
     <WithState>
       {(s) => {
         const questions = [...new Set(s.answers.map((a) => a.question))];
+        const waiting = s.questions.filter((q) => !questions.includes(q.text));
         const rows = (q: string) => s.answers.filter((a) => a.question === q) as unknown as CapturedAnswer[];
         return (
           <Page title="AI answers" sub="Every tracked question in every app. Open a question to see each answer as it appeared.">
@@ -33,6 +34,12 @@ function Answers() {
                     <tr key={q} className={`cursor-pointer border-b border-zinc-100 last:border-0 hover:bg-zinc-50 ${open === i ? "bg-zinc-50" : ""}`} onClick={() => router.replace(`/answers?q=${open === i ? -1 : i}`, { scroll: false })}>
                       <td className="max-w-[360px] p-3">{q}</td>
                       {ENGINES.map((e) => { const a = s.answers.find((x) => x.question === q && x.engine === e); return <td key={e} className="p-3">{a ? <Pill status={a.status} /> : <span className="text-zinc-300">—</span>}</td>; })}
+                    </tr>
+                  ))}
+                  {waiting.map((q) => (
+                    <tr key={q.id} className="border-b border-zinc-100 last:border-0">
+                      <td className="max-w-[360px] p-3">{q.text}</td>
+                      <td colSpan={ENGINES.length} className="p-3 text-zinc-500">No answers yet. Next check: Monday.</td>
                     </tr>
                   ))}
                 </tbody>
