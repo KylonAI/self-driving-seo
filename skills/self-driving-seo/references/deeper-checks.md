@@ -9,6 +9,7 @@ The site has one cap per Automation run (`site.runCapUsd` in `GET /api/seo`, $2.
 1. Before a paid call: `POST /api/costs { "automation": "check", "what": "ChatGPT, 6 questions", "estimateUsd": 0.02 }`. For tracked questions, use the table below. For anything else, use the most the call can cost; if the catalog gives only a typical price, double it. One reservation can cover a batch of the same call. That includes test calls.
 2. **201**: make the call. Then `PATCH /api/costs/<id> { "actualUsd": <reported cost> }`. Send the real cost even when it is above the reservation, and `0` if the call failed and wasn't charged. If no cost was reported, send the estimate.
 3. **409**: it doesn't fit. Don't make the call. Do the cheaper checks that still fit, and log what was skipped with `POST /api/activity`. Never split a call or use another Automation's name to get around the cap. Only a person can raise it.
+4. **Anything else**, such as a 403 or a 5xx, says nothing about the cap. Wait a few seconds and try again, up to three times, here and for every other call to the App. If a reservation still fails, don't make the paid call, and log why.
 
 What to reserve for each question, from prices checked in December 2026 (look at the catalog again if a call is refused or costs more):
 
@@ -19,7 +20,7 @@ What to reserve for each question, from prices checked in December 2026 (look at
 | Google AI Mode | `cloro.google.serp.ai_mode` | $0.002 |
 | Claude | `dataforseo.ai-optimization-claude-llm-responses-live` | $0.10 |
 
-Real charges often come in above the catalog price, so reserve these amounts, not the catalog's. Claude's call searches the web by itself, so don't add a separate search call. Its body is `[{"user_prompt": "<question>", "model_name": "claude-sonnet-5-5", "web_search": true, "max_output_tokens": 2048}]`; `user_prompt` takes at most 500 characters.
+Real charges often come in above the catalog price, so reserve these amounts, not the catalog's. Claude's call searches the web by itself, so don't add a separate search call. Its body is `[{"user_prompt": "<question>", "model_name": "claude-sonnet-5-5", "web_search": true, "max_output_tokens": 2048}]`; `user_prompt` takes at most 500 characters. The answer's `markdown` is the text of every section in the result's `items`, joined in order; its `sources` are the links in those sections' `annotations`.
 
 Reserve in this order, so the goal's numbers come first: tracked questions, your own site's AI Overviews, competitors' AI Overviews.
 
