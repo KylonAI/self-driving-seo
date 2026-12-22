@@ -1,0 +1,34 @@
+# Deeper checks in the Monday check
+
+Two checks that run once a week after the tracked questions, and the cost cap that covers every paid call. Paths are relative to the self-driving-seo skill folder. `app` below means calling the Self-driving SEO App's API.
+
+## Cost cap: reserve, call, settle
+
+The site has one cap per Automation run (`site.runCapUsd` in `GET /api/seo`, $2.00 unless a person changed it on the Strategy page). All calls of one Automation on one day share it.
+
+1. Before a paid call: `POST /api/costs { "automation": "check", "what": "ChatGPT, 6 questions", "estimateUsd": 0.02 }`. Use the most the call can cost, from its price in the catalog. One reservation can cover a batch of the same call.
+2. **201**: make the call. Then `PATCH /api/costs/<id> { "actualUsd": <reported cost> }`. Send `0` if it failed and wasn't charged. If no cost was reported, send the estimate.
+3. **409**: it doesn't fit. Don't make the call. Do the cheaper checks that still fit, and log what was skipped with `POST /api/activity`. Never split a call or use another Automation's name to get around the cap. Only a person can raise it.
+
+Reserve in this order, so the goal's numbers come first: tracked questions, your own site's AI Overviews, competitors' AI Overviews.
+
+## Google AI Overview citations
+
+Which Google searches show an AI Overview that cites the site, and which cite competitors instead. United States, English. Searches with a brand name are left out.
+
+1. **Pick up to three competitors.** Use the ones in `check.domains` from `GET /api/ai-overviews?limit=20`, so the trend stays comparable. The first time, take the competitors from the start card, or the products the captured answers recommend most. Not review sites, shops that sell everything, or forums.
+2. For each site: `python3 scripts/ai_overviews.py request --domain <domain> --brand "<name>" --limit <n>`. Repeat `--brand` for each spelling, and for product line names only that company sells: a search for "cyme mini" is a brand search too. Use `--limit 1000` for the person's own site, so the gap is complete, and `--limit 300` for a competitor.
+3. Reserve its `estimateUsd`, then send its `body` to `dataforseo.google.domain.ranked_keywords` with the treg skill and save the response to a file. Settle with the reported cost. All four sites cost at most about $0.28.
+4. `python3 scripts/ai_overviews.py payload example.com=own.json rival.com=rival.json > pull.json`, then `POST /api/ai-overviews` with that file. If a competitor's call failed, leave it out. If the site's own call failed, save nothing: the last check stays.
+
+Reading it: `GET /api/ai-overviews?limit=20` returns `gap`, the searches that cite a competitor and not the site, and `cited`. Each row is a search as Google showed it on its `seenAt` date, which can be weeks old, so never call it today's result. A search that cites a competitor and not the site is evidence for a page move when it fits what the site sells. Name the search, its monthly volume and the cited page in the move's evidence.
+
+## Link check
+
+Free, so it needs no reservation.
+
+1. `python3 scripts/link_check.py --site <domain> > link-check.json`. It reads only the site's own pages, follows robots.txt, slows down when the site asks, and stops after 8 minutes. Run it in the background while you do the rest.
+2. `POST /api/link-check` with that file. Broken links, links through a permanent redirect, and sitemap pages nothing links to become open Site problems. A problem a complete check no longer finds becomes fixed by itself.
+3. If the command fails, the site couldn't be read. Log that and save nothing: a failed check is not a clean site.
+
+Link problems go into the daily draft through one fix move per kind (for example "Fix 4 broken links"). Change the link in the page that holds it. Never delete a page, and don't add redirects unless the person asked for that.

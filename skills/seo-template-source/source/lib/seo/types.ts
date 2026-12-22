@@ -1,3 +1,5 @@
+import type { AioGroup } from "./citations";
+
 export type Who = "you" | "agent" | "audit";
 export type AnswerStatus = "cited" | "mentioned" | "absent" | "error";
 
@@ -35,6 +37,7 @@ export interface SeoSite {
   positioningBy: Who | null;
   brandBy: Who | null;
   createdAt: string;
+  runCapUsd: number;
 }
 
 export interface SeoCompetitor { id: string; name: string; domain: string | null; citedIn: number; addedBy: Who; updatedAt: string }
@@ -46,6 +49,22 @@ export interface SeoFix { id: string; title: string; page: string | null; diff: 
 export interface SeoWatch { id: string; page: string; publishedAt: string; liveCheck: string; trafficNote: string | null; status: string }
 export interface SeoLog { id: string; entryDate: string; summary: string; createdBy: Who }
 export interface SeoReport { id: string; weekOf: string; verdict: string; moves: { title: string; detail: string }[]; checked: { item: string; decision: string }[]; agentNote: string | null }
+
+export interface SeoAio {
+  pulledAt: string;
+  domains: { domain: string; own: boolean; total: number; pulled: number; previousTotal: number | null }[];
+  seenFrom: string | null;
+  seenTo: string | null;
+  /** Searches that cite a competitor and not the site, most searched first, cut to the limit asked for. */
+  gap: AioGroup[];
+  gapTotal: number;
+  /** Searches that cite the site, most searched first, cut to the limit asked for. */
+  cited: AioGroup[];
+  citedTotal: number;
+}
+export interface SeoLinkCheck { ranAt: string; pages: number; links: number; complete: boolean; problems: number; note: string | null }
+/** One Automation's spend for one day against its cap. committedUsd includes estimates not settled yet. */
+export interface SeoCostRun { id: string; automation: string; date: string; capUsd: number; committedUsd: number; refused: number }
 
 export interface SeoState {
   site: SeoSite | null;
@@ -60,6 +79,8 @@ export interface SeoState {
   log: SeoLog[];
   reports: SeoReport[];
   drive: SeoDrive;
+  linkCheck: SeoLinkCheck | null;
+  costRuns: SeoCostRun[];
 }
 
 export type MoveKind = "page" | "listing" | "fix" | "other";

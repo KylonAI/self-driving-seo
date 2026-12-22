@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
-import { requireWorkspaceMember, workspaceMembersResponse } from "./app-auth";
+import { callerIsPerson, requireWorkspaceMember, workspaceMembersResponse } from "./app-auth";
 import { middleware } from "../../middleware";
 
 const originalFetch = globalThis.fetch;
@@ -105,4 +105,14 @@ test("documents require an authenticated App caller; business APIs keep App visi
   assert.equal(await middleware(request({}, "/")), undefined);
   assert.equal(await middleware(request({}, "/api/client-errors", "POST")), undefined);
   assert.equal(calls.length, 0);
+});
+test("only a person counts as a person, and an unreadable directory counts as no", async () => {
+  assert.equal(await callerIsPerson(request({ "x-p2-user-id": "human" })), true);
+  assert.equal(await callerIsPerson(request({ "x-p2-user-id": "agent" })), false);
+  assert.equal(await callerIsPerson(request({ "x-p2-user-id": "stranger" })), false);
+  assert.equal(await callerIsPerson(request()), false);
+  globalThis.fetch = async () => Response.json({ members: [human, { ...agent, role: "private" }] });
+  assert.equal(await callerIsPerson(request({ "x-p2-user-id": "agent" })), false);
+  globalThis.fetch = async () => new Response(null, { status: 500 });
+  assert.equal(await callerIsPerson(request({ "x-p2-user-id": "human" })), false);
 });

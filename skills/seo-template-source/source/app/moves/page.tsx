@@ -1,7 +1,9 @@
 "use client";
 
 import { DecisionItem, KIND_LABEL, STAGE_LABEL } from "@/components/move-card";
-import { Page, WithState } from "@/components/seo-kit";
+import { Box, Page, WithState } from "@/components/seo-kit";
+
+const FOUND: Record<string, string> = { broken_link: "Broken link", redirected_link: "Link goes through a redirect", orphan_page: "No page links here" };
 
 export default function Moves() {
   return (
@@ -33,6 +35,24 @@ export default function Moves() {
                 </tbody>
               </table>
             </div>
+            <Box title={`Site problems · ${s.findings.filter((f) => f.status === "open" || f.status === "in_draft").length}`}>
+              {s.findings.some((f) => f.status === "open" || f.status === "in_draft") ? (
+                <ul className="flex flex-col gap-3 text-sm">
+                  {s.findings.filter((f) => f.status === "open" || f.status === "in_draft").slice(0, 30).map((f) => (
+                    <li key={f.id}>
+                      <div className="break-all text-zinc-900">{FOUND[f.kind] ? `${FOUND[f.kind]}: ` : ""}{f.page}{f.status === "in_draft" && <span className="text-zinc-500"> · in today&apos;s draft</span>}</div>
+                      {f.detail && <div className="mt-0.5 break-words text-zinc-500">{f.detail}</div>}
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="text-sm text-zinc-500">No open problems.</p>}
+              {s.findings.filter((f) => f.status === "open" || f.status === "in_draft").length > 30 && <p className="mt-3 text-sm text-zinc-500">Showing the 30 most important.</p>}
+              <p className="mt-3 text-sm text-zinc-500">
+                {s.linkCheck
+                  ? `Links last checked ${new Date(s.linkCheck.ranAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}: ${s.linkCheck.pages.toLocaleString("en-US")} pages, ${s.linkCheck.links.toLocaleString("en-US")} links${s.linkCheck.complete ? "" : ". Not every page was read"}${s.linkCheck.note ? `. ${s.linkCheck.note}` : ""}.`.replace(/\.\.$/, ".")
+                  : "The Monday check also looks for broken links, redirects and pages nothing links to."}
+              </p>
+            </Box>
           </Page>
         );
       }}

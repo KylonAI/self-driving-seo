@@ -52,6 +52,15 @@ async function workspaceMembership(request: Request): Promise<Membership> {
 
 const privateHeaders = { "Cache-Control": "private, no-store", Vary: "Cookie, Authorization, x-api-key" };
 
+/** For the few settings an Agent must not change for itself. Fails closed when the roster can't be read. */
+export async function callerIsPerson(request: Request): Promise<boolean> {
+  const callerId = authenticatedCallerId(request);
+  const result = await workspaceMembership(request);
+  if (!("members" in result)) return false;
+  const me = result.members.find((member) => member.userId === callerId);
+  return me !== undefined && me.memberType !== "agent";
+}
+
 /** Used for workspace directory data, never as a blanket business-API gate. */
 export async function requireWorkspaceMember(request: Request): Promise<Response | null> {
   const result = await workspaceMembership(request);

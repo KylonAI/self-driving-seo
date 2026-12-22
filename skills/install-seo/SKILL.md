@@ -23,7 +23,7 @@ Send one `ui send` card in the Room, prefilled from the import. Say they are gue
 - **Competitors to beat** (text): the products the answers recommend most. Read the captured answers; do not list review sites or forums here.
 - **How do you publish changes?** (radio): GitHub pull request (recommended when the site is in a repo you can reach), CMS draft, I'll paste changes myself.
 - **Search Console** (radio): Connect now, Later.
-- Button **Start self-driving**. Say on the card that it turns on four Automations and that publishing and emails still wait for them.
+- Button **Start self-driving**. Say on the card that it turns on four Automations and that publishing and emails still wait for them. Add that paid data is capped at $2 a run, and that they can change the cap on the Strategy page.
 
 ## 3. On Start
 

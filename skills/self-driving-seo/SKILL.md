@@ -33,3 +33,5 @@ Use this skill to stand up a human-in-the-loop SEO system for a website using Go
    Confirm the publishing workflow (Git PR, CMS draft, or preview deploy) and keep every live change behind human Publish approval.
 
 See `references/four-tracks.md` for exact classification criteria and safe auto-fix lanes.
+
+See `references/deeper-checks.md` for the Monday check of Google AI Overview citations and links, and for the cost cap. Read it before any paid call an Automation makes.
