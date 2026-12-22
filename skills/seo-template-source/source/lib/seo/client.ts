@@ -28,7 +28,7 @@ export function useImportScan() {
 export function useUpdateStrategy() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (input: { goal?: string; positioning?: string; brandNames?: string[] }) =>
+    mutationFn: async (input: { goal?: string; positioning?: string; brandNames?: string[]; runCapUsd?: number }) =>
       readJson<{ ok: true }>(await fetch("/api/strategy", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(input) })),
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.seo() }),
   });

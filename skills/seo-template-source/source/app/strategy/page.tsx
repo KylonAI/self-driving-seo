@@ -21,6 +21,8 @@ function EditableText({ label, value, onSave, placeholder }: { label: string; va
   );
 }
 
+const RUN: Record<string, string> = { check: "Monday check", plan: "Monday plan", drive: "Daily drive", report: "Monday report", manual: "Asked by you" };
+
 export default function Strategy() {
   const update = useUpdateStrategy();
   const drop = useDropRule();
@@ -39,6 +41,21 @@ export default function Strategy() {
               <dt className="text-zinc-500">Market</dt>
               <dd>{s.site.market === "US" ? "United States, English" : s.site.market}</dd>
             </dl>
+          </Box>
+          <Box title="Cost cap">
+            <div className="text-sm"><EditableText label="Cost cap" value={`$${s.site.runCapUsd.toFixed(2)} a run`} placeholder="Set a cap" onSave={(v) => { const cap = Number(v.replace(/[^0-9.]/g, "")); if (v.trim() && Number.isFinite(cap)) update.mutate({ runCapUsd: cap }); }} /></div>
+            <p className="mt-1 text-sm text-zinc-500">The most one Automation run may spend on paid data in a day. The agent reserves each call first; one that doesn&apos;t fit is skipped and logged.</p>
+            {update.isError && <p className="mt-2 text-sm text-red-700">{update.error.message}</p>}
+            {s.costRuns.length > 0 && (
+              <table className="mt-3 w-full text-sm">
+                <thead><tr className="border-b border-zinc-200 text-left text-zinc-500"><th className="py-2 font-medium">Run</th><th className="py-2 font-medium">Date</th><th className="py-2 text-right font-medium">Spent</th><th className="py-2 text-right font-medium">Skipped calls</th></tr></thead>
+                <tbody>
+                  {s.costRuns.map((r) => (
+                    <tr key={r.id} className="border-b border-zinc-100 last:border-0"><td className="py-2">{RUN[r.automation] ?? r.automation}</td><td className="py-2">{new Date(r.date + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })}</td><td className="py-2 text-right tabular-nums">${r.committedUsd.toFixed(2)} of ${r.capUsd.toFixed(2)}</td><td className="py-2 text-right tabular-nums">{r.refused || "—"}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </Box>
           <Box title="Sites AI cites instead">
             <table className="w-full text-sm">

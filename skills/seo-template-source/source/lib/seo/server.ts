@@ -2,6 +2,7 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { executeQuery, queryRows, type DbRow } from "@/lib/db";
+import { loadDeep } from "./deep";
 import { createMove, loadDrive, logActivity, replacePlan } from "./drive";
 import type { AnswerSource, AnswerStatus, SeoAnswer, SeoState, Who } from "./types";
 
@@ -27,6 +28,7 @@ export async function loadState(): Promise<SeoState> {
   const empty: SeoState = {
     site: null, competitors: [], keyPages: [], questions: [], runs: [], answers: [], findings: [], fixes: [], watch: [], log: [], reports: [],
     drive: { goal: { target: null, of: null, date: null, startedAt: null, publishVia: null }, moves: [], rules: [], ruleProgress: [], activity: [], plan: [], doneByItselfWeek: 0, tookOverPct: null },
+    aio: null, linkCheck: null, costRuns: [],
   };
   if (!site) return empty;
   const sid = String(site.id);
@@ -42,7 +44,7 @@ export async function loadState(): Promise<SeoState> {
     queryRows<DbRow>("SELECT * FROM seo_reports WHERE site_id = ? ORDER BY week_of DESC", [sid]),
   ]);
   const latest = runs[0];
-  const drive = await loadDrive(sid, site);
+  const [drive, deep] = await Promise.all([loadDrive(sid, site), loadDeep(sid)]);
   const answers = latest
     ? await queryRows<DbRow>("SELECT * FROM seo_answers WHERE run_id = ? ORDER BY created_at, engine", [String(latest.id)])
     : [];
@@ -59,6 +61,7 @@ export async function loadState(): Promise<SeoState> {
       positioningBy: (site.positioning_by as Who) ?? null,
       brandBy: (site.brand_by as Who) ?? null,
       createdAt: iso(site.created_at) ?? "",
+      runCapUsd: Number(site.run_cap_usd),
     },
     competitors: competitors.map((r) => ({ id: String(r.id), name: String(r.name), domain: (r.domain as string) ?? null, citedIn: Number(r.cited_in), addedBy: r.added_by as Who, updatedAt: iso(r.updated_at) ?? "" })),
     keyPages: keyPages.map((r) => ({ id: String(r.id), path: String(r.path), role: String(r.role), target: (r.target as string) ?? null, addedBy: r.added_by as Who, updatedAt: iso(r.updated_at) ?? "" })),
@@ -71,6 +74,7 @@ export async function loadState(): Promise<SeoState> {
     log: log.map((r) => ({ id: String(r.id), entryDate: day(r.entry_date), summary: String(r.summary), createdBy: r.created_by as Who })),
     reports: reports.map((r) => ({ id: String(r.id), weekOf: day(r.week_of), verdict: String(r.verdict), moves: json(r.moves, []), checked: json(r.checked, []), agentNote: (r.agent_note as string) ?? null })),
     drive,
+    ...deep,
   };
 }
 
@@ -231,12 +235,16 @@ export class ImportError extends Error {
 }
 
 /** Edits from the Strategy page. Every value written here is marked as set by you. */
-export async function updateStrategy(input: { goal?: string; positioning?: string; brandNames?: string[] }) {
+export async function updateStrategy(input: { goal?: string; positioning?: string; brandNames?: string[]; runCapUsd?: number }) {
   const [site] = await queryRows<DbRow>("SELECT id FROM seo_sites ORDER BY created_at LIMIT 1");
   if (!site) throw new ImportError(404, "Import an audit first.");
   if (input.goal !== undefined) await executeQuery("UPDATE seo_sites SET goal = ?, goal_by = 'you', updated_at = now() WHERE id = ?", [input.goal.slice(0, 2000), String(site.id)]);
   if (input.positioning !== undefined) await executeQuery("UPDATE seo_sites SET positioning = ?, positioning_by = 'you', updated_at = now() WHERE id = ?", [input.positioning.slice(0, 2000), String(site.id)]);
   if (input.brandNames) await executeQuery("UPDATE seo_sites SET brand_names = ?, brand_by = 'you', updated_at = now() WHERE id = ?", [JSON.stringify(input.brandNames.slice(0, 10)), String(site.id)]);
+  if (input.runCapUsd !== undefined) {
+    if (!Number.isFinite(input.runCapUsd) || input.runCapUsd < 0 || input.runCapUsd > 100) throw new ImportError(400, "The cap must be between $0 and $100.");
+    await executeQuery("UPDATE seo_sites SET run_cap_usd = ?, updated_at = now() WHERE id = ?", [input.runCapUsd, String(site.id)]);
+  }
 }
 
 

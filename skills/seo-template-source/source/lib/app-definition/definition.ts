@@ -29,7 +29,7 @@ export const appDefinition: AppDefinition = {
     name: "Self-driving SEO",
     description:
       "Keeps a site's SEO strategy, what AI apps answer about it, and the fixes an agent drafts and you publish, starting from the free kylon.io audit.",
-    version: "1.0.0",
+    version: "1.1.0",
     baseUrl: "https://replace-with-real-kylon-app-url.invalid",
   },
   entities: [
@@ -168,6 +168,42 @@ export const appDefinition: AppDefinition = {
       table: "seo_activity",
       fields: [text("text", "What", 420), text("kind", "Kind", 140), text("detail", "Detail", 260)],
     }),
+    entity({
+      id: "ai_overview_pulls",
+      label: "AI Overview check",
+      pluralLabel: "AI Overview checks",
+      description: "Per weekly check and site: how many non-brand Google searches show an AI Overview that cites it.",
+      titleField: "domain",
+      table: "seo_aio_pulls",
+      fields: [text("domain", "Site", 200), { key: "own", label: "Own site", type: "checkbox", width: 90 }, num("total", "Searches citing it"), num("pulled", "Searches saved")],
+    }),
+    entity({
+      id: "ai_overview_citations",
+      label: "AI Overview citation",
+      pluralLabel: "AI Overview citations",
+      description: "One Google search whose AI Overview cites a page of the site or a competitor, from the newest check.",
+      titleField: "keyword",
+      table: "seo_aio_citations",
+      fields: [text("keyword", "Search", 280), text("domain", "Cited site", 180), num("volume", "Searches a month"), { key: "url", label: "Cited page", type: "url", width: 280 }, text("passage", "Passage", 320), { key: "seen_at", label: "Seen", type: "date", width: 140 }],
+    }),
+    entity({
+      id: "link_checks",
+      label: "Link check",
+      pluralLabel: "Link checks",
+      description: "The weekly read of the site's own links. Its problems are in Site problems.",
+      titleField: "note",
+      table: "seo_link_checks",
+      fields: [num("pages", "Pages read"), num("links", "Links"), { key: "complete", label: "Every page read", type: "checkbox", width: 120 }, num("problems", "Problems"), text("note", "Note", 320)],
+    }),
+    entity({
+      id: "cost_runs",
+      label: "Run cost",
+      pluralLabel: "Run costs",
+      description: "What one Automation spent on paid data in one day, against the cap a person set.",
+      titleField: "automation",
+      table: "seo_cost_runs",
+      fields: [select("automation", "Run", ["check", "plan", "drive", "report", "manual"]), { key: "run_date", label: "Date", type: "date", width: 120 }, num("cap_usd", "Cap, USD"), num("committed_usd", "Spent, USD"), num("refused", "Skipped calls")],
+    }),
   ],
   openapi: {
     paths: {
@@ -177,6 +213,10 @@ export const appDefinition: AppDefinition = {
       "/api/activity": { post: { summary: "Log something done by itself", description: "Agent: { kind, text, detail?, undo?: { moveId } }. Shown under Done by itself; undo drops the move and any rule of that kind.", requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["kind", "text"] } } } }, responses: { "201": { description: "Logged" } } } },
       "/api/plan": { put: { summary: "Replace the Next 24 hours plan", description: "Agent: { items: [{ atLabel, text }] }, at most 8.", requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } }, responses: { "200": { description: "Saved" } } } },
       "/api/start": { post: { summary: "Start self-driving with the start card's answers", description: "{ goal?, goalTarget?, goalOf?, goalDate?: YYYY-MM-DD, brandNames?: string[], publishVia?: github|cms|manual }. Marks the site as started.", requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } }, responses: { "200": { description: "Started" } } } },
+      "/api/costs": { post: { summary: "Reserve the cost of a paid call", description: "Agent, before every paid data or model call: { automation: check|plan|drive|report|manual, what, estimateUsd } with the most the call can cost. One Automation's calls on one day (UTC) share the site's cap. 409 means it doesn't fit: skip the call and log that.", requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["automation", "what", "estimateUsd"] } } } }, responses: { "201": { description: "{ id, runId }" }, "409": { description: "Over the run's cost cap" } } } },
+      "/api/costs/{costId}": { patch: { summary: "Settle a reservation", description: "Agent, after the call: { actualUsd }, the reported cost, or 0 when it failed and wasn't charged.", parameters: [{ name: "costId", in: "path", required: true, schema: { type: "string" } }], requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["actualUsd"] } } } }, responses: { "200": { description: "Settled" }, "409": { description: "No open reservation with that id" } } } },
+      "/api/ai-overviews": { post: { summary: "Save the weekly AI Overview citations", description: "Agent: { domains: [{ domain, total, rows: [{ keyword, volume, url, title, passage, position, seenAt }] }] }, the site itself and up to three competitors, as printed by the skill's scripts/ai_overviews.py. Replaces the previous check's rows; totals stay for the trend.", requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["domains"] } } } }, responses: { "201": { description: "{ batchId, saved }" } } } },
+      "/api/link-check": { post: { summary: "Save the weekly link check", description: "Agent: { pages, links, complete, note, findings: [{ kind: broken_link|redirected_link|orphan_page, page, detail }] }, as printed by the skill's scripts/link_check.py. Problems become open Site problems; after a complete check, ones no longer found become fixed.", requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["pages", "findings"] } } } }, responses: { "201": { description: "{ problems, new, fixed }" } } } },
       "/api/import-scan": {
         post: {
           summary: "Seed the App from a free SEO audit",
@@ -191,9 +231,9 @@ export const appDefinition: AppDefinition = {
       "/api/strategy": {
         patch: {
           summary: "Edit the strategy",
-          description: "Sets goal, positioning or brand names; marked as set by you.",
-          requestBody: { required: true, content: { "application/json": { schema: { type: "object", properties: { goal: { type: "string" }, positioning: { type: "string" }, brandNames: { type: "array", items: { type: "string" } } } } } } },
-          responses: { "200": { description: "Saved" } },
+          description: "Sets goal, positioning or brand names; marked as set by you. runCapUsd, the most one Automation run may spend in a day, can only be set by a person.",
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object", properties: { goal: { type: "string" }, positioning: { type: "string" }, brandNames: { type: "array", items: { type: "string" } }, runCapUsd: { type: "number" } } } } } },
+          responses: { "200": { description: "Saved" }, "403": { description: "An Agent tried to change the cost cap" } },
         },
       },
     },
@@ -202,12 +242,12 @@ export const appDefinition: AppDefinition = {
     {
       key: "seo-check",
       name: "SEO: Monday check",
-      description: "Asks every tracked question to ChatGPT, Gemini, Google AI Mode and Claude, saves each answer, and measures live moves.",
+      description: "Asks every tracked question to ChatGPT, Gemini, Google AI Mode and Claude, saves each answer, measures live moves, and checks Google AI Overview citations and the site's links.",
       trigger: { kind: "cron", expr: "0 8 * * 1" },
       target: {
         kind: "prompt",
         message:
-          "Use the self-driving-seo skill. In the Self-driving SEO App, ask every tracked Question to ChatGPT and Gemini (consumer pages: treg.ai-search.chatgpt.scrape, treg.ai-search.gemini.scrape), Google AI Mode (cloro.google.serp.ai_mode) and Claude (API with web search). Save one Answer check and every AI answer with full text, sources and standing. For each live move, count how many of its target questions now name the brand, set namedAfter and a one-line result, and move it to measured once two checks have passed. Log what you did with POST /api/activity.",
+          "Use the self-driving-seo skill. In the Self-driving SEO App, ask every tracked Question to ChatGPT and Gemini (consumer pages: treg.ai-search.chatgpt.scrape, treg.ai-search.gemini.scrape), Google AI Mode (cloro.google.serp.ai_mode) and Claude (API with web search). Save one Answer check and every AI answer with full text, sources, standing and, when the app shows them, the searches it ran (searched_for, one per line). Then check Google AI Overview citations and the site's links as references/deeper-checks.md in the skill says. Reserve every paid call first (POST /api/costs, automation check) and settle it after; skip and log what the cap refuses. For each live move, count how many of its target questions now name the brand, set namedAfter and a one-line result, and move it to measured once two checks have passed. Log what you did with POST /api/activity.",
       },
       delivery: { publish: false },
     },
@@ -219,7 +259,7 @@ export const appDefinition: AppDefinition = {
       target: {
         kind: "prompt",
         message:
-          "Use the self-driving-seo skill. Read the Self-driving SEO App's goal, latest answers, open site problems, rules and Search Console (if connected). Propose at most three new moves (POST /api/moves) that most help the goal, each with evidence and target questions; keep at most three waiting for a person. Follow learned rules: what a rule covers, do by itself and log it with undo. Replace the Next 24 hours plan (PUT /api/plan).",
+          "Use the self-driving-seo skill. Read the Self-driving SEO App's goal, latest answers, searches where an AI Overview cites a competitor but not the site, open site problems, rules and Search Console (if connected). Propose at most three new moves (POST /api/moves) that most help the goal, each with evidence and target questions; put link problems of one kind together in one fix move; keep at most three waiting for a person. Follow learned rules: what a rule covers, do by itself and log it with undo. Reserve every paid call first (POST /api/costs, automation plan). Replace the Next 24 hours plan (PUT /api/plan).",
       },
       delivery: { publish: false },
     },
@@ -231,7 +271,7 @@ export const appDefinition: AppDefinition = {
       target: {
         kind: "prompt",
         message:
-          "Use the self-driving-seo skill. For moves in drafting, write the change into today's single rolling draft (GitHub PR, CMS draft, or a paste-ready file, as the site's publish setting says; never robots.txt, deleting pages or tracking), draft listing outreach as an email Draft Card, then set the move to your_turn with ask, actionLabel and actionUrl. Watch live moves daily for 14 days (page up, tags intact, Search Console not down over 25%); alert with Revert or Keep watching only on a confirmed break. Log what you did by itself and refresh the plan.",
+          "Use the self-driving-seo skill. For moves in drafting, write the change into today's single rolling draft (GitHub PR, CMS draft, or a paste-ready file, as the site's publish setting says; never robots.txt, deleting pages or tracking), set the Site problems it covers to in_draft, draft listing outreach as an email Draft Card, then set the move to your_turn with ask, actionLabel and actionUrl. Watch live moves daily for 14 days (page up, tags intact, Search Console not down over 25%); alert with Revert or Keep watching only on a confirmed break. Reserve every paid call first (POST /api/costs, automation drive). Log what you did by itself and refresh the plan.",
       },
       delivery: { publish: true },
     },
@@ -243,7 +283,7 @@ export const appDefinition: AppDefinition = {
       target: {
         kind: "prompt",
         message:
-          "Use the self-driving-seo skill. Write one Weekly report in the Self-driving SEO App: a one-sentence verdict on progress toward the goal with the deciding numbers, up to three moves in order, what else was checked and why it lost, and any rule learned or dropped this week. Post the verdict and moves in the Room.",
+          "Use the self-driving-seo skill. Write one Weekly report in the Self-driving SEO App: a one-sentence verdict on progress toward the goal with the deciding numbers, how AI Overview citations moved against the competitors, what the week's runs cost, up to three moves in order, what else was checked and why it lost, and any rule learned or dropped this week. Post the verdict and moves in the Room.",
       },
       delivery: { publish: true },
     },
