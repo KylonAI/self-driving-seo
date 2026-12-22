@@ -3,8 +3,8 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { executeQuery, queryRows, type DbRow } from "@/lib/db";
 import { loadDeep } from "./deep";
-import { createMove, loadDrive, logActivity, replacePlan } from "./drive";
-import { cleanDomain, isPlatform, isRecommendedProduct, listingBlocker, looksLikeRival, type Relation } from "./screen";
+import { createMove, DriveError, loadDrive, logActivity, replacePlan, type MoveInput } from "./drive";
+import { cleanDomain, isListingHost, pageSummary, isPlatform, isRecommendedProduct, listingBlocker, looksLikeRival, type Relation } from "./screen";
 import type { AnswerSource, AnswerStatus, SeoAnswer, SeoState, Who } from "./types";
 
 const SCAN_API = process.env.SEO_SCAN_API_BASE ?? "https://kylon.io/api/seo-diagnosis";
@@ -206,11 +206,11 @@ export async function importScan(scanId: string): Promise<{ siteId: string; runI
   // A site the answers recommend as a product starts out as a rival; a person can change it.
   const answerTexts = aiAnswers.map((a) => a.markdown ?? "");
   for (const [d, n] of [...cited].sort((x, y) => y[1] - x[1]).slice(0, 6)) {
-    const relation: Relation = !isPlatform(d) && isRecommendedProduct(d, answerTexts) ? "rival" : "unknown";
+    const relation: Relation = !isPlatform(d) && !isListingHost(d) && isRecommendedProduct(d, answerTexts) ? "rival" : "unknown";
     await executeQuery(
-      `INSERT INTO seo_competitors (id, site_id, name, domain, cited_in, relation, added_by) VALUES (?, ?, ?, ?, ?, ?, 'audit')
+      `INSERT INTO seo_competitors (id, site_id, name, domain, cited_in, relation, relation_by, added_by) VALUES (?, ?, ?, ?, ?, ?, ?, 'audit')
        ON CONFLICT (site_id, name) DO UPDATE SET cited_in = EXCLUDED.cited_in, updated_at = now()`,
-      [id(), siteId, d, d, n, relation],
+      [id(), siteId, d, d, n, relation, relation === "rival" ? "audit" : null],
     );
   }
 
@@ -282,6 +282,10 @@ const LOCALE = /^[a-z]{2,3}(-[a-z0-9]{2,8})?$/;
 export async function addQuestions(items: { text?: string; kind?: string; locale?: string }[], by: Who) {
   const [site] = await queryRows<DbRow>("SELECT id FROM seo_sites ORDER BY created_at LIMIT 1");
   if (!site) throw new ImportError(404, "Import an audit first.");
+  // Every tracked question is asked to four apps each week, so an agent's questions wait for a
+  // person to track them, unless the "add a question" rule was learned.
+  const [rule] = by === "you" ? [] : await queryRows<DbRow>("SELECT id FROM seo_rules WHERE site_id = ? AND kind = 'add:question' AND status = 'active'", [String(site.id)]);
+  const tracked = by === "you" || Boolean(rule);
   if (!Array.isArray(items) || !items.length) throw new ImportError(400, "Send questions: [{ text, kind, locale }].");
   if (items.length > 200) throw new ImportError(400, "Up to 200 questions at a time.");
   let added = 0;
@@ -292,12 +296,19 @@ export async function addQuestions(items: { text?: string; kind?: string; locale
     const loc = String(q.locale ?? "en").trim().toLowerCase();
     if (!LOCALE.test(loc)) throw new ImportError(400, `"${loc}" is not a language code.`);
     const rows = await queryRows<DbRow>(
-      "INSERT INTO seo_questions (id, site_id, text, kind, locale, added_by) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (site_id, text) DO NOTHING RETURNING id",
-      [id(), String(site.id), text, kind, loc, by],
+      "INSERT INTO seo_questions (id, site_id, text, kind, locale, tracked, added_by) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (site_id, text) DO NOTHING RETURNING id",
+      [id(), String(site.id), text, kind, loc, tracked, by],
     );
     added += rows.length;
   }
-  return { added, skipped: items.length - added };
+  return { added, skipped: items.length - added, tracked };
+}
+
+/** A person tracks or stops tracking questions. */
+export async function setTracked(ids: string[], tracked: boolean) {
+  if (!Array.isArray(ids) || !ids.length || ids.length > 500) throw new ImportError(400, "Send ids: [...] (1 to 500).");
+  const rows = await queryRows<DbRow>(`UPDATE seo_questions SET tracked = ?, updated_at = now() WHERE id IN (${ids.map(() => "?").join(", ")}) RETURNING id`, [tracked, ...ids.map(String)]);
+  return { updated: rows.length };
 }
 
 /**
@@ -314,29 +325,58 @@ export async function upsertCompetitor(input: { name?: string; domain?: string; 
   const relation = (["rival", "source", "unknown"] as const).find((r) => r === input.relation);
   if (input.relation !== undefined && !relation) throw new ImportError(400, "relation must be rival, source or unknown.");
   if (relation === "source" && domain && isPlatform(domain)) throw new ImportError(422, listingBlocker({ domain }) ?? "Not a listing site.");
-  const [row] = await queryRows<DbRow>(
-    `INSERT INTO seo_competitors (id, site_id, name, domain, cited_in, relation, added_by) VALUES (?, ?, ?, ?, 0, ?, ?)
-     ON CONFLICT (site_id, name) DO UPDATE SET domain = COALESCE(EXCLUDED.domain, seo_competitors.domain),
-       relation = CASE WHEN ?::text IS NULL THEN seo_competitors.relation ELSE EXCLUDED.relation END, updated_at = now()
-     RETURNING id, relation`,
-    [id(), String(site.id), name, domain, relation ?? "unknown", by, relation ?? null],
-  );
-  return { id: String(row.id), relation: String(row.relation) };
+  if (by !== "you" && (relation === "source" || relation === "unknown"))
+    throw new ImportError(403, "An agent can only mark a site as a competitor. A person marks listing sources.");
+  const [existing] = await queryRows<DbRow>("SELECT * FROM seo_competitors WHERE site_id = ? AND name = ?", [String(site.id), name]);
+  if (!existing) {
+    const rowId = id();
+    await executeQuery(
+      "INSERT INTO seo_competitors (id, site_id, name, domain, cited_in, relation, relation_by, added_by) VALUES (?, ?, ?, ?, 0, ?, ?, ?)",
+      [rowId, String(site.id), name, domain, relation ?? "unknown", relation ? by : null, by],
+    );
+    return { id: rowId, relation: relation ?? "unknown" };
+  }
+  // An agent never re-points a site, and never changes what a person said a site is.
+  const newDomain = by === "you" && domain ? domain : ((existing.domain as string) ?? null);
+  const personSet = existing.relation_by === "you";
+  const newRelation = relation && (by === "you" || !personSet) ? relation : String(existing.relation);
+  await executeQuery("UPDATE seo_competitors SET domain = ?, relation = ?, relation_by = ?, updated_at = now() WHERE id = ?", [
+    newDomain, newRelation, newRelation !== existing.relation ? by : ((existing.relation_by as string) ?? null), String(existing.id),
+  ]);
+  return { id: String(existing.id), relation: newRelation };
 }
 
 
 /** A site's homepage title and description, to tell a list from a rival. Null when it can't be read. */
+const PRIVATE_TLD = /\.(internal|local|localdomain|localhost|lan|home|corp|intranet|test|invalid|example|arpa)$/;
+const HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
 async function homepageText(domain: string): Promise<string | null> {
-  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(domain)) return null;
+  let url = `https://${domain}/`;
   try {
-    const res = await fetch(`https://${domain}/`, { redirect: "follow", signal: AbortSignal.timeout(6000), headers: { "user-agent": "Mozilla/5.0 (compatible; SelfDrivingSEO/1.2)" } });
-    if (!res.ok) return null;
-    const html = (await res.text()).slice(0, 200_000);
-    const pick = (re: RegExp) => html.match(re)?.[1] ?? "";
-    return [pick(/<title[^>]*>([^<]*)<\/title>/i), pick(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)/i), pick(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']*)/i)].join(" ").trim() || null;
+    for (let hop = 0; hop < 4; hop++) {
+      const u = new URL(url);
+      if (u.protocol !== "https:" || u.port || !HOST.test(u.hostname) || PRIVATE_TLD.test(u.hostname)) return null;
+      const res = await fetch(u, { redirect: "manual", signal: AbortSignal.timeout(6000), headers: { "user-agent": "Mozilla/5.0 (compatible; SelfDrivingSEO/1.2)" } });
+      if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
+        url = new URL(res.headers.get("location")!, u).toString();
+        continue;
+      }
+      if (!res.ok || !res.body) return null;
+      const reader = res.body.getReader();
+      let html = "";
+      const dec = new TextDecoder();
+      while (html.length < 200_000) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        html += dec.decode(value, { stream: true });
+      }
+      await reader.cancel().catch(() => undefined);
+      return pageSummary(html);
+    }
   } catch {
     return null;
   }
+  return null;
 }
 
 const ENGINE_NAMES: Record<string, string> = { chatgpt: "ChatGPT", gemini: "Gemini", google_ai_mode: "AI Mode", claude: "Claude" };
@@ -345,6 +385,18 @@ const ENGINE_NAMES: Record<string, string> = { chatgpt: "ChatGPT", gemini: "Gemi
  * First install only: propose a goal and the first three moves from the audit, and log
  * what was done, so the Self-driving page has something real to show on day one.
  */
+/** A seed move that can't be made (the screen or the waiting limit refuses it) is skipped, not fatal. */
+async function trySeed(input: MoveInput): Promise<boolean> {
+  try {
+    await createMove(input, "agent");
+    return true;
+  } catch (error) {
+    if (!(error instanceof DriveError)) throw error;
+    await logActivity({ kind: "skip", text: `Skipped a first move: ${input.title}`, detail: error.message });
+    return false;
+  }
+}
+
 async function seedDrive(x: {
   siteId: string; scanId: string; brand: string; domain: string; category: string | null; buyer: ScanAnswer[]; buyerNamed: number; aiAnswers: ScanAnswer[];
   cited: [string, number][]; findings: { id: string; page: string; detail: string; severity: string }[];
@@ -361,8 +413,9 @@ async function seedDrive(x: {
   const lostBy = new Map<string, string[]>();
   for (const a of x.buyer) if (a.status === "absent") lostBy.set(a.question.trim(), [...(lostBy.get(a.question.trim()) ?? []), a.engine]);
   const [q, engines] = [...lostBy].sort((a, b) => b[1].length - a[1].length)[0] ?? [];
+  let made = 0;
   if (q) {
-    await createMove({
+    if (await trySeed({
       kind: "page",
       title: `Publish a page that answers "${q}"`,
       why: `No app names ${x.brand} for this question today.`,
@@ -370,7 +423,7 @@ async function seedDrive(x: {
       targetQuestions: [q],
       stage: "proposed",
       namedBefore: 0,
-    });
+    })) made++;
   }
   // 2. The site AI cites most in answers that leave the brand out: get listed there.
   // Only a site that can list you: not a platform (YouTube, LinkedIn), not a product the answers
@@ -378,9 +431,9 @@ async function seedDrive(x: {
   const texts = x.aiAnswers.map((a) => a.markdown ?? "");
   let site: string | undefined;
   let n = 0;
-  for (const [d, count] of x.cited) {
+  for (const [d, count] of x.cited.slice(0, 6)) {
     if (listingBlocker({ domain: d, answerTexts: texts })) continue;
-    const rival = looksLikeRival(x.category, await homepageText(d));
+    const rival = isListingHost(d) || !x.category ? { rival: false } : looksLikeRival(x.category, await homepageText(d));
     if (rival.rival) {
       await executeQuery("UPDATE seo_competitors SET relation = 'rival', updated_at = now() WHERE site_id = ? AND domain = ? AND relation = 'unknown'", [x.siteId, d]);
       continue;
@@ -389,7 +442,7 @@ async function seedDrive(x: {
     break;
   }
   if (site) {
-    await createMove({
+    if (await trySeed({
       kind: "listing",
       targetDomain: site,
       title: `Get ${x.brand} listed on ${site}`,
@@ -397,21 +450,21 @@ async function seedDrive(x: {
       evidence: `Cited in ${n} of the ${x.buyer.length} buyer answers that leave ${x.brand} out.`,
       targetQuestions: [...new Set(x.aiAnswers.filter((a) => a.status === "absent" && (a.sources ?? []).some((s) => s.domain.replace(/^www\./, "") === site)).map((a) => a.question.trim()))],
       stage: "proposed",
-    });
+    })) made++;
   }
   // 3. The worst site problem: a fix for the daily draft.
   const f = [...x.findings].sort((a, b) => a.severity.localeCompare(b.severity))[0];
   if (f) {
-    await createMove({
+    if (await trySeed({
       kind: "fix",
       title: `Fix ${f.page}: ${f.detail}`,
       why: "Search engines and AI apps can't read or reach this page well.",
       evidence: `Found by your audit (${f.severity}).`,
       stage: "proposed",
-    });
+    })) made++;
   }
   await logActivity({ kind: "import", text: `Imported your free audit: ${x.aiAnswers.length} answers from 4 apps, ${new Set(x.aiAnswers.map((a) => a.question)).size} questions, ${x.findings.length} site problem${x.findings.length === 1 ? "" : "s"}` });
-  await logActivity({ kind: "propose", text: `Proposed the goal and ${[q, site, f].filter(Boolean).length} first moves`, detail: "They wait for you under Your turn." });
+  await logActivity({ kind: "propose", text: `Proposed the goal and ${made} first move${made === 1 ? "" : "s"}`, detail: "They wait for you under Your turn." });
   await replacePlan([
     { atLabel: "After you start", text: "Draft the moves you approve into one rolling draft and post it for you to publish." },
     { atLabel: "Daily 9:00", text: "Watch every live change for 14 days: page up, tags intact, traffic not down." },

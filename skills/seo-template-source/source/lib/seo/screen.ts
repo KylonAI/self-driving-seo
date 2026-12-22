@@ -12,6 +12,16 @@ export const PLATFORM_HOSTS = [
   "linkedin.com", "threads.net", "pinterest.com", "vimeo.com", "spotify.com", "podcasts.apple.com",
 ];
 
+/**
+ * Lists, review sites, directories and forums: answers name them as places to look, not as
+ * products, so naming them in answers doesn't make them a competitor.
+ */
+export const LISTING_HOSTS = [
+  "g2.com", "capterra.com", "getapp.com", "softwareadvice.com", "trustradius.com", "trustpilot.com", "gartner.com",
+  "producthunt.com", "alternativeto.net", "saasworthy.com", "futurepedia.io", "theresanaiforthat.com", "reddit.com",
+  "quora.com", "news.ycombinator.com", "github.com", "wikipedia.org", "medium.com", "substack.com", "forbes.com",
+];
+
 export const cleanDomain = (d: string) =>
   d.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^www\./, "");
 
@@ -21,6 +31,11 @@ export const isPlatform = (domain: string) => {
 };
 
 /** The name part of a domain: "ones" for ones.com, "monday" for monday.com. */
+export const isListingHost = (domain: string) => {
+  const d = cleanDomain(domain);
+  return LISTING_HOSTS.some((h) => d === h || d.endsWith(`.${h}`));
+};
+
 export const domainStem = (domain: string) => {
   const d = cleanDomain(domain);
   return d.split(".").slice(0, -1).join(".") || d;
@@ -76,7 +91,21 @@ export function listingBlocker(c: ListingCheck): string | null {
   if (!d) return "A listing move needs the site to get listed on (targetDomain).";
   if (c.relation === "rival") return `${d} is marked as a competitor. Listing moves never pitch a competitor.`;
   if (isPlatform(d)) return `${d} is a platform for people's posts and videos, not a list. Propose it as an other move (a creator video or a post) instead.`;
-  if (c.relation !== "source" && c.answerTexts && isRecommendedProduct(d, c.answerTexts))
+  if (c.relation !== "source" && !isListingHost(d) && c.answerTexts && isRecommendedProduct(d, c.answerTexts))
     return `The answers recommend ${d} as a product, so it is a competitor. Mark it as a listing source on the Strategy page if that is wrong.`;
   return null;
+}
+
+/** The title plus the description and og:description, whatever order the attributes come in. */
+export function pageSummary(html: string): string | null {
+  const parts = [html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1] ?? ""];
+  for (const tag of html.match(/<meta\s[^>]*>/gi) ?? []) {
+    const attr = (name: string) => tag.match(new RegExp(`${name}\\s*=\\s*("([^"]*)"|'([^']*)')`, "i"));
+    const key = attr("name") ?? attr("property");
+    const k = (key?.[2] ?? key?.[3] ?? "").toLowerCase();
+    if (k !== "description" && k !== "og:description") continue;
+    const c = attr("content");
+    parts.push(c?.[2] ?? c?.[3] ?? "");
+  }
+  return parts.join(" ").replace(/\s+/g, " ").trim() || null;
 }

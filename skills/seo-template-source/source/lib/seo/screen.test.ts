@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cleanDomain, isPlatform, isRecommendedProduct, listingBlocker, looksLikeRival } from "./screen";
+import { isListingHost, pageSummary, cleanDomain, isPlatform, isRecommendedProduct, listingBlocker, looksLikeRival } from "./screen";
 
 test("a competitor's homepage is caught from the brand's category", () => {
   // Real case: the free audit for an "AI agent workplace platform for teams" proposed pitching ando.so.
@@ -37,4 +37,19 @@ test("the blocker respects what a person marked", () => {
   assert.equal(listingBlocker({ domain: "classicinformatics.com", relation: "unknown", answerTexts: texts }), null);
   assert.match(listingBlocker({ domain: "" }) ?? "", /targetDomain/);
   assert.equal(cleanDomain("https://www.G2.com/products/x"), "g2.com");
+});
+
+test("review sites and forums the answers name are still listing targets", () => {
+  const texts = ["Reddit users like X.", "See Reddit threads and G2 reviews.", "G2 ranks it first."];
+  assert.equal(isListingHost("www.reddit.com"), true);
+  assert.equal(listingBlocker({ domain: "reddit.com", answerTexts: texts }), null);
+  assert.equal(listingBlocker({ domain: "g2.com", answerTexts: texts }), null);
+  assert.match(listingBlocker({ domain: "g2.com", relation: "rival", answerTexts: texts }) ?? "", /competitor/);
+});
+
+test("page summary reads title and descriptions in any attribute order", () => {
+  const html = `<title>Ando: AI agents for your team</title><meta content="Ando's workspace for teams" name="description"><meta property='og:description' content='Agents that work'>`;
+  assert.equal(pageSummary(html), "Ando: AI agents for your team Ando's workspace for teams Agents that work");
+  assert.equal(looksLikeRival("AI agent workplace platform for teams", pageSummary(html)).rival, true);
+  assert.equal(pageSummary("<p>nothing</p>"), null);
 });

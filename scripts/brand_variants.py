@@ -86,17 +86,22 @@ def find_variants(
         for shown, word, split in candidates(query):
             if shown in seen or len(word) < 4 or (word in names and not split):
                 continue
+            # A pair that already holds the brand as a word ("kylon x") is the brand, not a misspelling.
+            if split and any(part in names for part in shown.split(" ")):
+                continue
             seen.add(shown)
+            best: tuple[int, str] | None = None
             for name in names:
                 if len(name) < 4:
                     continue
                 d = edit_distance(word, name, max_edits(name)) + (1 if split else 0)
-                if 0 < d <= max_edits(name) + (1 if split else 0):
-                    v = found.setdefault(shown, {"variant": shown, "brand": name, "edits": d, "clicks": 0, "impressions": 0, "queries": {}})
-                    v["clicks"] += clicks
-                    v["impressions"] += impressions
-                    v["queries"][query] = v["queries"].get(query, 0) + impressions
-                    break
+                if 0 < d <= max_edits(name) + (1 if split else 0) and (best is None or d < best[0]):
+                    best = (d, name)
+            if best:
+                v = found.setdefault(shown, {"variant": shown, "brand": best[1], "edits": best[0], "clicks": 0, "impressions": 0, "queries": {}})
+                v["clicks"] += clicks
+                v["impressions"] += impressions
+                v["queries"][query] = v["queries"].get(query, 0) + impressions
     out = []
     for v in found.values():
         if v["impressions"] < min_impressions:

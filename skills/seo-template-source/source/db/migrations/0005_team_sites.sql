@@ -16,3 +16,4 @@ ALTER TABLE seo_moves ADD COLUMN target_domain VARCHAR(255) NULL;
 CREATE INDEX seo_moves_site_owner ON seo_moves (site_id, owner, stage);
 
 ALTER TABLE seo_competitors ADD COLUMN relation VARCHAR(16) NOT NULL DEFAULT 'unknown' CHECK (relation IN ('rival', 'source', 'unknown'));
+ALTER TABLE seo_competitors ADD COLUMN relation_by VARCHAR(16) NULL;

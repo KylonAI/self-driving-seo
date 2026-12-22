@@ -42,6 +42,14 @@ class TestBrandVariants(unittest.TestCase):
         rows = [{"query": "kylon kyion", "clicks": 1, "impressions": 10}]
         self.assertEqual(find_variants(rows, ["kylon"], re.compile("kylon", re.I)), [])
 
+    def test_brand_next_to_another_word_is_not_a_variant(self) -> None:
+        rows = [{"query": "kylon x", "clicks": 1, "impressions": 10}, {"query": "a kylon", "clicks": 1, "impressions": 10}]
+        self.assertEqual(find_variants(rows, ["kylon"]), [])
+
+    def test_picks_the_closest_brand(self) -> None:
+        out = find_variants([{"query": "kylonbx", "clicks": 0, "impressions": 3}], ["kylonaa", "kylonbb"])
+        self.assertEqual((out[0]["brand"], out[0]["edits"]), ("kylonbb", 1))
+
     def test_short_brand_allows_one_edit_only(self) -> None:
         rows = [{"query": "kyyyon", "clicks": 0, "impressions": 5}]
         self.assertEqual(find_variants(rows, ["kylon"]), [])

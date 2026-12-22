@@ -149,7 +149,7 @@ function locale(v: string | null | undefined) {
  */
 async function screenListing(sid: string, domain: string | null | undefined): Promise<{ domain: string; relation: Relation }> {
   const d = cleanDomain(domain ?? "");
-  const [comp] = d ? await queryRows<DbRow>("SELECT relation FROM seo_competitors WHERE site_id = ? AND (domain = ? OR name = ?) LIMIT 1", [sid, d, d]) : [];
+  const [comp] = d ? await queryRows<DbRow>("SELECT relation FROM seo_competitors WHERE site_id = ? AND (domain = ? OR name = ?) ORDER BY CASE relation WHEN 'rival' THEN 0 WHEN 'source' THEN 1 ELSE 2 END LIMIT 1", [sid, d, d]) : [];
   const relation = ((comp?.relation as string) ?? "unknown") as Relation;
   const [run] = await queryRows<DbRow>("SELECT id FROM seo_answer_runs WHERE site_id = ? ORDER BY ran_at DESC LIMIT 1", [sid]);
   const texts = run ? (await queryRows<DbRow>("SELECT markdown FROM seo_answers WHERE run_id = ? AND markdown IS NOT NULL", [String(run.id)])).map((r) => String(r.markdown)) : [];
@@ -159,12 +159,18 @@ async function screenListing(sid: string, domain: string | null | undefined): Pr
 }
 
 /** Moves waiting for a person: proposed or your turn. Per owner when the move has one. */
-async function waitingCount(sid: string, owner: string | null) {
+async function waitingCount(sid: string, owner: string | null, except: string | null = null) {
   const [row] = await queryRows<DbRow>(
-    `SELECT count(*)::int AS n FROM seo_moves WHERE site_id = ? AND stage IN ('proposed', 'your_turn') AND ${owner ? "owner = ?" : "owner IS NULL"}`,
-    owner ? [sid, owner] : [sid],
+    `SELECT count(*)::int AS n FROM seo_moves WHERE site_id = ? AND stage IN ('proposed', 'your_turn') AND ${owner ? "lower(owner) = lower(?)" : "owner IS NULL"} AND id <> ?`,
+    owner ? [sid, owner, except ?? ""] : [sid, except ?? ""],
   );
   return Number(row?.n ?? 0);
+}
+
+async function checkWaiting(site: DbRow, owner: string | null, except: string | null = null) {
+  const limit = Number(site.max_waiting ?? 3);
+  if ((await waitingCount(String(site.id), owner, except)) >= limit)
+    throw new DriveError(409, `${limit} moves already wait for ${owner ?? "a person"}. Finish or drop one before adding another.`);
 }
 
 const STAGES: MoveStage[] = ["proposed", "drafting", "your_turn", "live", "measured", "dropped"];
@@ -188,11 +194,7 @@ export async function createMove(input: MoveInput, by: Who = "agent") {
     if (by === "agent" && stage !== "proposed" && screened.relation !== "source")
       throw new DriveError(409, `Propose ${targetDomain} first: only sites marked as a listing source can skip the ask.`);
   }
-  if (stage === "proposed" || stage === "your_turn") {
-    const limit = Number(site.max_waiting ?? 3);
-    if ((await waitingCount(sid, owner)) >= limit)
-      throw new DriveError(409, `${limit} moves already wait for ${owner ?? "a person"}. Finish or drop one before adding another.`);
-  }
+  if (stage === "proposed" || stage === "your_turn") await checkWaiting(site, owner);
   const moveId = id();
   await executeQuery(
     "INSERT INTO seo_moves (id, site_id, kind, title, why, evidence, target_questions, stage, ask, action_label, action_url, named_before, locale, owner, lane, target_domain, added_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -201,7 +203,22 @@ export async function createMove(input: MoveInput, by: Who = "agent") {
   return { id: moveId };
 }
 
-export async function updateMove(moveId: string, input: MoveInput) {
+/**
+ * Moves a move along. An agent can't take a move out of proposed (only drop it): that is a
+ * person's decision. Re-proposing a move or giving a waiting move to another owner counts
+ * against the waiting limit.
+ */
+export async function updateMove(moveId: string, input: MoveInput, by: Who = "agent") {
+  const [m] = await queryRows<DbRow>("SELECT * FROM seo_moves WHERE id = ?", [moveId]);
+  if (!m) throw new DriveError(404, "No such move.");
+  const from = String(m.stage) as MoveStage;
+  const to = input.stage ?? from;
+  if (by === "agent" && from === "proposed" && to !== "proposed" && to !== "dropped")
+    throw new DriveError(409, "This move waits for a person's decision. Only they can start it.");
+  const owner = input.owner !== undefined ? short(input.owner, 128) : ((m.owner as string) ?? null);
+  const ownerChanged = input.owner !== undefined && (owner ?? "").toLowerCase() !== String(m.owner ?? "").toLowerCase();
+  if ((to === "proposed" && from !== "proposed") || (ownerChanged && (to === "proposed" || to === "your_turn")))
+    await checkWaiting(await theSite(), owner, moveId);
   const sets: string[] = [];
   const params: (string | number | null)[] = [];
   const set = (col: string, v: string | number | null) => {
@@ -228,8 +245,7 @@ export async function updateMove(moveId: string, input: MoveInput) {
   if (input.owner !== undefined) set("owner", short(input.owner, 128));
   if (input.lane !== undefined) set("lane", short(input.lane, 64));
   if (input.targetDomain !== undefined) {
-    const [m] = await queryRows<DbRow>("SELECT site_id, kind FROM seo_moves WHERE id = ?", [moveId]);
-    if (m?.kind === "listing") set("target_domain", (await screenListing(String(m.site_id), input.targetDomain)).domain);
+    if (m.kind === "listing") set("target_domain", (await screenListing(String(m.site_id), input.targetDomain)).domain);
     else set("target_domain", short(input.targetDomain, 255));
   }
   if (!sets.length) return;
@@ -249,8 +265,8 @@ export async function decide(moveId: string, decision: "approved" | "not_now", b
   if (stage !== "proposed" && stage !== "your_turn") throw new DriveError(409, "This move isn't waiting for a decision.");
   const kind = `${stage === "proposed" ? "propose" : "publish"}:${m.kind}`;
   await executeQuery("INSERT INTO seo_decisions (id, site_id, move_id, kind, decision, decided_by) VALUES (?, ?, ?, ?, ?, ?)", [id(), String(m.site_id), moveId, kind, decision, by]);
-  if (decision === "not_now") await updateMove(moveId, { stage: "dropped" });
-  else await updateMove(moveId, { stage: stage === "proposed" ? "drafting" : "live" });
+  if (decision === "not_now") await updateMove(moveId, { stage: "dropped" }, "you");
+  else await updateMove(moveId, { stage: stage === "proposed" ? "drafting" : "live" }, "you");
   if (decision === "approved" && LEARNABLE[kind]) {
     const recent = await queryRows<DbRow>("SELECT kind, decision FROM seo_decisions WHERE site_id = ? ORDER BY created_at DESC LIMIT 200", [String(m.site_id)]);
     if (streak(recent, kind) >= 3) {
@@ -269,7 +285,7 @@ export async function undoActivity(activityId: string, by: string) {
   if (!a) throw new DriveError(404, "No such entry.");
   if (a.undone_at) return;
   const undo = (typeof a.undo === "string" ? JSON.parse(a.undo) : a.undo) as { moveId?: string } | null;
-  if (undo?.moveId) await updateMove(undo.moveId, { stage: "dropped" });
+  if (undo?.moveId) await updateMove(undo.moveId, { stage: "dropped" }, "you");
   await executeQuery("UPDATE seo_activity SET undone_at = now(), updated_at = now() WHERE id = ?", [activityId]);
   await executeQuery("INSERT INTO seo_decisions (id, site_id, kind, decision, decided_by) VALUES (?, ?, ?, 'undone', ?)", [id(), String(a.site_id), String(a.kind), by]);
   await executeQuery("UPDATE seo_rules SET status = 'dropped', updated_at = now() WHERE site_id = ? AND kind = ?", [String(a.site_id), String(a.kind)]);

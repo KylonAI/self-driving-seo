@@ -52,4 +52,12 @@ export const useDecide = () =>
 export const useUndo = () => usePost<{ activityId: string }>((v) => `/api/activity/${v.activityId}/undo`);
 export const useSetRelation = () =>
   usePost<{ name: string; domain: string | null; relation: "rival" | "source" | "unknown" }>(() => "/api/competitors", (v) => ({ name: v.name, domain: v.domain ?? undefined, relation: v.relation }));
+export function useTrackQuestions() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (v: { ids: string[]; tracked: boolean }) =>
+      readJson<unknown>(await fetch("/api/questions", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(v) })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.seo() }),
+  });
+}
 export const useDropRule = () => usePost<{ ruleId: string }>((v) => `/api/rules/${v.ruleId}/drop`);

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Box, ImportAudit, Page, Prov, WithState } from "@/components/seo-kit";
-import { useDropRule, useSetRelation, useUpdateStrategy } from "@/lib/seo/client";
+import { useDropRule, useSetRelation, useTrackQuestions, useUpdateStrategy } from "@/lib/seo/client";
 
 function EditableText({ label, value, onSave, placeholder }: { label: string; value: string | null; onSave: (v: string) => void; placeholder: string }) {
   const [editing, setEditing] = useState(false);
@@ -28,6 +28,7 @@ export default function Strategy() {
   const update = useUpdateStrategy();
   const drop = useDropRule();
   const relation = useSetRelation();
+  const track = useTrackQuestions();
   return (
     <WithState>
       {(s) => (
@@ -100,9 +101,26 @@ export default function Strategy() {
           </Box>
           <Box title="Tracked questions">
             <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-sm">
-              {s.questions.map((q) => (<li key={q.id}>{q.text} <span className="text-zinc-400">· {q.kind === "brand" ? "about you" : "buyer question"}{s.site.locales.length > 1 ? ` · ${q.locale.toUpperCase()}` : ""}</span></li>))}
+              {s.questions.filter((q) => q.tracked).map((q) => (<li key={q.id}>{q.text} <span className="text-zinc-400">· {q.kind === "brand" ? "about you" : "buyer question"}{s.site.locales.length > 1 ? ` · ${q.locale.toUpperCase()}` : ""}</span></li>))}
             </ol>
             <p className="mt-3 text-xs text-zinc-500">Asked to ChatGPT, Gemini, Google AI Mode and Claude every Monday once the weekly check is on.</p>
+            {s.questions.some((q) => !q.tracked) && (
+              <div className="mt-4 border-t border-zinc-100 pt-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="text-sm font-medium">Suggested, not asked yet</div>
+                  <button type="button" disabled={track.isPending} onClick={() => track.mutate({ ids: s.questions.filter((q) => !q.tracked).map((q) => q.id), tracked: true })} className="rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40">Track all</button>
+                </div>
+                <ul className="mt-2 flex flex-col gap-1.5 text-sm">
+                  {s.questions.filter((q) => !q.tracked).map((q) => (
+                    <li key={q.id} className="flex items-start justify-between gap-3">
+                      <span>{q.text} <span className="text-zinc-400">· {q.locale.toUpperCase()}</span></span>
+                      <button type="button" disabled={track.isPending} onClick={() => track.mutate({ ids: [q.id], tracked: true })} className="text-xs text-zinc-500 underline">Track</button>
+                    </li>
+                  ))}
+                </ul>
+                {track.isError && <p className="mt-1 text-xs text-red-700">{track.error.message}</p>}
+              </div>
+            )}
           </Box>
           <Box title="Rules it learned">
             {s.drive.rules.filter((r) => r.status === "active").length ? (

@@ -21,7 +21,7 @@ export async function PATCH(request: Request) {
       runCapUsd: typeof body.runCapUsd === "number" ? body.runCapUsd : undefined,
       market: typeof body.market === "string" ? body.market : undefined,
       locales: Array.isArray(body.locales) ? body.locales.filter((l): l is string => typeof l === "string") : undefined,
-      maxWaiting: typeof body.maxWaiting === "number" ? body.maxWaiting : undefined,
+      maxWaiting: body.maxWaiting === undefined || body.maxWaiting === null || body.maxWaiting === "" ? undefined : Number(body.maxWaiting),
       category: typeof body.category === "string" ? body.category : undefined,
     });
     return NextResponse.json({ ok: true });
