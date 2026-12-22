@@ -10,7 +10,27 @@ The site has one cap per Automation run (`site.runCapUsd` in `GET /api/seo`, $2.
 2. **201**: make the call. Then `PATCH /api/costs/<id> { "actualUsd": <reported cost> }`. Send `0` if it failed and wasn't charged. If no cost was reported, send the estimate.
 3. **409**: it doesn't fit. Don't make the call. Do the cheaper checks that still fit, and log what was skipped with `POST /api/activity`. Never split a call or use another Automation's name to get around the cap. Only a person can raise it.
 
+What to reserve for each question, from prices checked in December 2026 (look at the catalog again if a call is refused or costs more):
+
+| App | Call | Reserve per question |
+| --- | --- | --- |
+| ChatGPT | `treg.ai-search.chatgpt.scrape` | $0.01 |
+| Gemini | `treg.ai-search.gemini.scrape` | $0.01 |
+| Google AI Mode | `cloro.google.serp.ai_mode` | $0.002 |
+| Claude | `dataforseo.ai-optimization-claude-llm-responses-live` | $0.10 |
+
+Real charges often come in above the catalog price, so reserve these amounts, not the catalog's. Claude's body is `[{"user_prompt": "<question>", "model_name": "claude-sonnet-5-5", "web_search": true, "max_output_tokens": 2048}]`; `user_prompt` takes at most 500 characters. One reservation can cover a whole batch: price per question × questions.
+
 Reserve in this order, so the goal's numbers come first: tracked questions, your own site's AI Overviews, competitors' AI Overviews.
+
+## Saving what you found
+
+Raw answers in a file don't reach the App. Save each part through its own call:
+
+- **AI answers**: `POST /api/answers { "answers": [{ "question", "engine", "markdown", "sources", "searchedFor", "capturedFrom" }] }`, with `engine` one of `chatgpt`, `gemini`, `google_ai_mode`, `claude`, and `question` the tracked question's exact text. Send every answer from the check in one call: the goal's number is recounted from what you send. For a call that failed, send the entry without `markdown`; it is left out of the count. The App works out named / not named itself.
+- **Problems**: `PATCH /api/findings { "ids": [], "status" }` with `open`, `in_draft`, `fixed` or `ignored`.
+- **Watched pages**: `POST /api/watch { "page", "publishedAt", "liveCheck", "status" }`.
+- **The week's report**: `POST /api/reports { "weekOf": "<Monday, YYYY-MM-DD>", "verdict", "moves", "checked" }`.
 
 ## Google AI Overview citations
 
