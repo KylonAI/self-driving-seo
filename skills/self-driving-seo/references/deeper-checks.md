@@ -16,12 +16,12 @@ Reserve in this order, so the goal's numbers come first: tracked questions, your
 
 Which Google searches show an AI Overview that cites the site, and which cite competitors instead. United States, English. Searches with a brand name are left out.
 
-1. **Pick up to three competitors.** Use the ones in `aio.domains` from the last check, so the trend stays comparable. The first time, take the competitors from the start card, or the products the captured answers recommend most. Not review sites, shops that sell everything, or forums.
+1. **Pick up to three competitors.** Use the ones in `check.domains` from `GET /api/ai-overviews?limit=20`, so the trend stays comparable. The first time, take the competitors from the start card, or the products the captured answers recommend most. Not review sites, shops that sell everything, or forums.
 2. For each site: `python3 scripts/ai_overviews.py request --domain <domain> --brand "<name>" --limit <n>`. Repeat `--brand` for each spelling, and for product line names only that company sells: a search for "cyme mini" is a brand search too. Use `--limit 1000` for the person's own site, so the gap is complete, and `--limit 300` for a competitor.
 3. Reserve its `estimateUsd`, then send its `body` to `dataforseo.google.domain.ranked_keywords` with the treg skill and save the response to a file. Settle with the reported cost. All four sites cost at most about $0.28.
 4. `python3 scripts/ai_overviews.py payload example.com=own.json rival.com=rival.json > pull.json`, then `POST /api/ai-overviews` with that file. If a competitor's call failed, leave it out. If the site's own call failed, save nothing: the last check stays.
 
-Reading it: each row is a search as Google showed it on its `seenAt` date, which can be weeks old, so never call it today's result. A search that cites a competitor and not the site is evidence for a page move when it fits what the site sells. Name the search, its monthly volume and the cited page in the move's evidence.
+Reading it: `GET /api/ai-overviews?limit=20` returns `gap`, the searches that cite a competitor and not the site, and `cited`. Each row is a search as Google showed it on its `seenAt` date, which can be weeks old, so never call it today's result. A search that cites a competitor and not the site is evidence for a page move when it fits what the site sells. Name the search, its monthly volume and the cited page in the move's evidence.
 
 ## Link check
 

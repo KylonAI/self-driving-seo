@@ -2,7 +2,7 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { executeQuery, queryRows, type DbRow } from "@/lib/db";
-import { hostOf, type AioCitation } from "./citations";
+import { hostOf, summarize, type AioCitation } from "./citations";
 import { DriveError } from "./drive";
 import type { SeoAio, SeoCostRun, SeoLinkCheck } from "./types";
 
@@ -160,30 +160,38 @@ export async function saveLinkCheck(input: { pages?: number; links?: number; com
 
 // ------------------------------------------------------------------- state
 
-export async function loadDeep(siteId: string): Promise<{ aio: SeoAio | null; linkCheck: SeoLinkCheck | null; costRuns: SeoCostRun[] }> {
-  const [pulls, rows, checks, runs] = await Promise.all([
+/** The newest AI Overview check, or null before the first one. Kept out of /api/seo because it can hold thousands of rows. */
+export async function loadAio(limit = 100): Promise<SeoAio | null> {
+  const [site] = await queryRows<DbRow>("SELECT id FROM seo_sites ORDER BY created_at LIMIT 1");
+  if (!site) return null;
+  const siteId = String(site.id);
+  const [pulls, rows] = await Promise.all([
     queryRows<DbRow>("SELECT * FROM seo_aio_pulls WHERE site_id = ? ORDER BY created_at DESC, own DESC, total DESC LIMIT 40", [siteId]),
     queryRows<DbRow>("SELECT c.* FROM seo_aio_citations c JOIN seo_aio_pulls p ON p.id = c.pull_id WHERE p.site_id = ? ORDER BY c.volume DESC NULLS LAST, c.keyword", [siteId]),
-    queryRows<DbRow>("SELECT * FROM seo_link_checks WHERE site_id = ? ORDER BY created_at DESC LIMIT 1", [siteId]),
-    queryRows<DbRow>("SELECT *, run_date::text AS day FROM seo_cost_runs WHERE site_id = ? ORDER BY created_at DESC LIMIT 8", [siteId]),
   ]);
-  const latest = pulls.filter((p) => p.batch_id === pulls[0]?.batch_id);
+  if (!pulls.length) return null;
+  const latest = pulls.filter((p) => p.batch_id === pulls[0].batch_id);
   const citations: AioCitation[] = rows.map((r) => ({
     domain: String(r.domain), keyword: String(r.keyword), volume: r.volume == null ? null : Number(r.volume), url: String(r.url), title: (r.title as string) ?? null,
     passage: (r.passage as string) ?? null, position: r.position == null ? null : Number(r.position), seenAt: iso(r.seen_at),
   }));
+  return {
+    pulledAt: iso(latest[0].created_at) ?? "",
+    domains: latest.map((p) => {
+      const before = pulls.find((x) => x.domain === p.domain && x.batch_id !== p.batch_id);
+      return { domain: String(p.domain), own: Boolean(p.own), total: Number(p.total), pulled: Number(p.pulled), previousTotal: before ? Number(before.total) : null };
+    }),
+    ...summarize(citations, String(latest.find((p) => p.own)?.domain ?? ""), Math.min(Math.max(Math.trunc(limit) || 100, 1), 100)),
+  };
+}
+
+export async function loadDeep(siteId: string): Promise<{ linkCheck: SeoLinkCheck | null; costRuns: SeoCostRun[] }> {
+  const [checks, runs] = await Promise.all([
+    queryRows<DbRow>("SELECT * FROM seo_link_checks WHERE site_id = ? ORDER BY created_at DESC LIMIT 1", [siteId]),
+    queryRows<DbRow>("SELECT *, run_date::text AS day FROM seo_cost_runs WHERE site_id = ? ORDER BY created_at DESC LIMIT 8", [siteId]),
+  ]);
   const check = checks[0];
   return {
-    aio: latest.length
-      ? {
-          pulledAt: iso(latest[0].created_at) ?? "",
-          domains: latest.map((p) => {
-            const before = pulls.find((x) => x.domain === p.domain && x.batch_id !== p.batch_id);
-            return { domain: String(p.domain), own: Boolean(p.own), total: Number(p.total), pulled: Number(p.pulled), previousTotal: before ? Number(before.total) : null };
-          }),
-          citations,
-        }
-      : null,
     linkCheck: check
       ? { ranAt: iso(check.created_at) ?? "", pages: Number(check.pages), links: Number(check.links), complete: Boolean(check.complete), problems: Number(check.problems), note: (check.note as string) ?? null }
       : null,

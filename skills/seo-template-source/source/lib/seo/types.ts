@@ -1,4 +1,4 @@
-import type { AioCitation } from "./citations";
+import type { AioGroup } from "./citations";
 
 export type Who = "you" | "agent" | "audit";
 export type AnswerStatus = "cited" | "mentioned" | "absent" | "error";
@@ -53,7 +53,14 @@ export interface SeoReport { id: string; weekOf: string; verdict: string; moves:
 export interface SeoAio {
   pulledAt: string;
   domains: { domain: string; own: boolean; total: number; pulled: number; previousTotal: number | null }[];
-  citations: AioCitation[];
+  seenFrom: string | null;
+  seenTo: string | null;
+  /** Searches that cite a competitor and not the site, most searched first, cut to the limit asked for. */
+  gap: AioGroup[];
+  gapTotal: number;
+  /** Searches that cite the site, most searched first, cut to the limit asked for. */
+  cited: AioGroup[];
+  citedTotal: number;
 }
 export interface SeoLinkCheck { ranAt: string; pages: number; links: number; complete: boolean; problems: number; note: string | null }
 /** One Automation's spend for one day against its cap. committedUsd includes estimates not settled yet. */
@@ -72,7 +79,6 @@ export interface SeoState {
   log: SeoLog[];
   reports: SeoReport[];
   drive: SeoDrive;
-  aio: SeoAio | null;
   linkCheck: SeoLinkCheck | null;
   costRuns: SeoCostRun[];
 }

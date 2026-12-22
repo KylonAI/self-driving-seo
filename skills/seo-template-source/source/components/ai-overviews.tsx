@@ -1,7 +1,8 @@
 "use client";
 
 import { Box } from "@/components/seo-kit";
-import { citationGap, groupSearches, type AioGroup } from "@/lib/seo/citations";
+import type { AioGroup } from "@/lib/seo/citations";
+import { useAiOverviews } from "@/lib/seo/client";
 import type { SeoAio, SeoState } from "@/lib/seo/types";
 
 const n = (v: number) => v.toLocaleString("en-US");
@@ -15,14 +16,14 @@ const path = (url: string) => {
   }
 };
 
-function Searches({ rows, empty }: { rows: AioGroup[]; empty: string }) {
+function Searches({ rows, total, empty }: { rows: AioGroup[]; total: number; empty: string }) {
   if (!rows.length) return <p className="text-sm text-zinc-500">{empty}</p>;
   return (
     <div className="-m-4 max-h-[520px] overflow-auto rounded-xl">
       <table className="w-full text-sm">
         <thead className="sticky top-0 bg-white"><tr className="border-b border-zinc-200 text-left text-zinc-500"><th className="p-3 font-medium">Search</th><th className="p-3 text-right font-medium">Searches a month</th><th className="hidden p-3 font-medium md:table-cell">Page Google cites</th></tr></thead>
         <tbody>
-          {rows.slice(0, 100).map((r) => (
+          {rows.map((r) => (
             <tr key={`${r.domain} ${r.keyword} ${r.url}`} className="border-b border-zinc-100 align-top last:border-0">
               <td className="p-3">
                 {r.keyword}{r.variants.length > 0 && <span className="text-zinc-500" title={r.variants.join(", ")}> +{r.variants.length} wording{r.variants.length === 1 ? "" : "s"}</span>}
@@ -37,15 +38,14 @@ function Searches({ rows, empty }: { rows: AioGroup[]; empty: string }) {
           ))}
         </tbody>
       </table>
-      {rows.length > 100 && <p className="p-3 text-sm text-zinc-500">Showing the 100 most searched of {n(rows.length)}.</p>}
+      {total > rows.length && <p className="p-3 text-sm text-zinc-500">Showing the {rows.length} most searched of {n(total)}.</p>}
     </div>
   );
 }
 
 function Pulled({ aio }: { aio: SeoAio }) {
-  const own = aio.citations.filter((c) => aio.domains.some((d) => d.own && d.domain === c.domain));
-  const others = aio.citations.filter((c) => !own.includes(c));
-  const seen = aio.citations.flatMap((c) => (c.seenAt ? [c.seenAt] : [])).sort();
+  const rivals = aio.domains.some((d) => !d.own && d.pulled > 0);
+  const [from, to] = [aio.seenFrom && month(aio.seenFrom), aio.seenTo && month(aio.seenTo)];
   const mine = aio.domains.find((d) => d.own);
   return (
     <>
@@ -66,23 +66,26 @@ function Pulled({ aio }: { aio: SeoAio }) {
           </tbody>
         </table>
         <p className="mt-3 text-sm text-zinc-500">
-          Searches with a brand name are left out. United States, English. Google&apos;s results change often: these were seen {seen.length ? (month(seen[0]) === month(seen[seen.length - 1]) ? `in ${month(seen[0])}` : `between ${month(seen[0])} and ${month(seen[seen.length - 1])}`) : "at an unknown date"}.
+          Searches with a brand name are left out. United States, English. Google&apos;s results change often: these were seen {!from ? "at an unknown date" : from === to ? `in ${from}` : `between ${from} and ${to}`}.
         </p>
       </Box>
       <Box title="Competitors are cited, you aren't">
-        <Searches rows={citationGap(own, others)} empty={others.length ? "Every search that cites a competitor also cites you." : "No competitor citations were found in this check."} />
+        <Searches rows={aio.gap} total={aio.gapTotal} empty={rivals ? "Every search that cites a competitor also cites you." : "No competitor citations were found in this check."} />
       </Box>
       {mine && mine.pulled < mine.total && <p className="text-sm text-zinc-500">This check read your {n(mine.pulled)} most searched of {n(mine.total)}, so a less searched term above may cite you after all.</p>}
       <Box title="You are cited">
-        <Searches rows={groupSearches(own)} empty="Google's AI Overviews don't cite your site for any search in this check." />
+        <Searches rows={aio.cited} total={aio.citedTotal} empty="Google's AI Overviews don't cite your site for any search in this check." />
       </Box>
     </>
   );
 }
 
-export function AiOverviews({ state }: { state: SeoState }) {
-  if (!state.aio) return <Box><p className="text-sm text-zinc-500">The Monday check fills this in: which searches show a Google AI Overview that cites you, and which cite your competitors instead.</p></Box>;
-  return <Pulled aio={state.aio} />;
+export function AiOverviews() {
+  const { data, isPending, isError, error } = useAiOverviews();
+  if (isPending) return <p className="text-sm text-zinc-500">Loading…</p>;
+  if (isError) return <p className="text-sm text-red-700">{error.message}</p>;
+  if (!data) return <Box><p className="text-sm text-zinc-500">The Monday check fills this in: which searches show a Google AI Overview that cites you, and which cite your competitors instead.</p></Box>;
+  return <Pulled aio={data} />;
 }
 
 /** What the apps searched the web for when they answered a buyer question without naming the brand. */

@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/lib/query-keys";
-import type { SeoState } from "./types";
+import type { SeoAio, SeoState } from "./types";
 
 async function readJson<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
@@ -12,6 +12,10 @@ async function readJson<T>(res: Response): Promise<T> {
 
 export function useSeoState() {
   return useQuery({ queryKey: queryKeys.seo(), queryFn: async () => readJson<SeoState>(await fetch("/api/seo", { cache: "no-store" })) });
+}
+
+export function useAiOverviews() {
+  return useQuery({ queryKey: [...queryKeys.seo(), "ai-overviews"], queryFn: async () => (await readJson<{ check: SeoAio | null }>(await fetch("/api/ai-overviews", { cache: "no-store" }))).check });
 }
 
 export function useImportScan() {

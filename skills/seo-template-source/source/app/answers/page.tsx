@@ -38,7 +38,7 @@ function Answers() {
                 <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => router.replace(v ? `/answers?view=${v}` : "/answers", { scroll: false })} className={`rounded-lg px-3 py-1.5 text-sm whitespace-nowrap ${view === v ? "bg-zinc-900 text-white" : "text-zinc-700 hover:bg-zinc-100"}`}>{label}</button>
               ))}
             </div>
-            {view === "overviews" && <AiOverviews state={s} />}
+            {view === "overviews" && <AiOverviews />}
             {view === "searches" && <LostSearches state={s} />}
             {view === "" && (<>
             <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white">

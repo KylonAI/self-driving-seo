@@ -28,7 +28,7 @@ export async function loadState(): Promise<SeoState> {
   const empty: SeoState = {
     site: null, competitors: [], keyPages: [], questions: [], runs: [], answers: [], findings: [], fixes: [], watch: [], log: [], reports: [],
     drive: { goal: { target: null, of: null, date: null, startedAt: null, publishVia: null }, moves: [], rules: [], ruleProgress: [], activity: [], plan: [], doneByItselfWeek: 0, tookOverPct: null },
-    aio: null, linkCheck: null, costRuns: [],
+    linkCheck: null, costRuns: [],
   };
   if (!site) return empty;
   const sid = String(site.id);

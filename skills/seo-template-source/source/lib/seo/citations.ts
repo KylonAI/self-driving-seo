@@ -38,5 +38,14 @@ export function citationGap(own: AioCitation[], others: AioCitation[]): AioGroup
   return groupSearches(others.filter((r) => !mine.has(searchKey(r.keyword))));
 }
 
+/** What the page and the agent read: the gap and the site's own citations, cut to the most searched. */
+export function summarize(citations: AioCitation[], ownDomain: string, limit: number) {
+  const own = citations.filter((c) => c.domain === ownDomain);
+  const gap = citationGap(own, citations.filter((c) => c.domain !== ownDomain));
+  const cited = groupSearches(own);
+  const seen = citations.flatMap((c) => (c.seenAt ? [c.seenAt] : [])).sort();
+  return { seenFrom: seen[0] ?? null, seenTo: seen.at(-1) ?? null, gap: gap.slice(0, limit), gapTotal: gap.length, cited: cited.slice(0, limit), citedTotal: cited.length };
+}
+
 export const hostOf = (value: string) =>
   value.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/[/?#].*$/, "").replace(/^www\./, "");
