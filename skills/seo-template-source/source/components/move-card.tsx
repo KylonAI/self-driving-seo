@@ -24,6 +24,9 @@ export function DecisionItem({ move }: { move: SeoMove }) {
         <span className="mt-0.5 rounded-md bg-zinc-100 px-1.5 py-0.5 text-[11px] text-zinc-700">{KIND_LABEL[move.kind]}</span>
         <div className="font-medium text-zinc-900">{move.title}</div>
       </div>
+      {(move.owner || move.lane || move.locale) && (
+        <div className="mt-1 text-[11px] text-zinc-500">{[move.owner && `For ${move.owner}`, move.lane, move.locale && move.locale.toUpperCase()].filter(Boolean).join(" · ")}</div>
+      )}
       {move.evidence && <div className="mt-1.5 border-l-2 border-zinc-200 pl-2 text-xs text-zinc-600">{move.evidence}</div>}
       {(move.ask ?? move.why) && <div className="mt-1 text-xs text-zinc-500">{move.ask ?? move.why}</div>}
       <div className="mt-2 flex flex-wrap gap-2">

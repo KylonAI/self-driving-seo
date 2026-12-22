@@ -9,12 +9,12 @@ Use this skill to stand up a human-in-the-loop SEO system for a website using Go
 
 ## Operating rules
 
-1. **Separate brand from non-brand.** Always maintain an explicit brand regex covering the company name, domain, common typos, and founder/product names so non-brand numbers stay honest.
+1. **Separate brand from non-brand.** Always maintain an explicit brand regex covering the company name, domain, common typos, and founder/product names so non-brand numbers stay honest. Find the typos people actually search with `scripts/brand_variants.py` (suggestions only: a person picks, since close words can be other products).
 2. **One daily rolling draft.** Bundle all safe mechanical and copy updates into a single open draft per day so the human owner reviews once and clicks Publish once.
 3. **Hard human boundaries.** Never modify `robots.txt`, delete live URLs, alter localized copy owned by another editor, or defer analytics/ad tracking scripts without explicit human approval and real-user CrUX verification.
 4. **Never write silent zeroes.** Missing Search Console counts or incomplete post-publish windows (Google Search Console lags 2 to 3 days) report `waiting_for_data` rather than `0`, while failed data sources return `ok: false` with their error reason. Confirmed `0` counts on a complete window still trigger regression alerts.
 5. **14-day post-publish watch.** Every shipped batch logs its live date, target pages, and baseline clicks/impressions, then runs automated daily tag and traffic checks for 14 days.
-6. **Report AI search separately and honestly.** Pull Google AI Overviews and AI Mode numbers with Search Console `scope=generativeAi` (data from 2026-05-18; groups by page, country, device or date, never by query). Take AI totals from a query with no dimensions, not by adding up pages. Say that AI numbers include brand searches, because Google gives no query breakdown for them. AI query groups and their impression share are only in the Search Console UI, so never present them as coming from the API.
+6. **Report AI search separately and honestly.** Pull Google AI Overviews and AI Mode numbers with Search Console `scope=generativeAi` (data from 2026-05-18; groups by page, country, device or date, never by query). Take AI totals from a query with no dimensions, not by adding up pages. Say that AI numbers include brand searches, because Google gives no query breakdown for them. AI query groups and their impression share are only in the Search Console UI, so never present them as coming from the API. Some Search Console connectors drop `scope` and quietly return web totals: if the AI totals equal the web totals for the same window, call the Search Console API directly before reporting them.
 7. **Keep V3 SEO health and AI visibility unblended.** During baseline and recurring audits, report technical SEO health, live crawler access (`robots.txt` plus live HTTP probes for `Googlebot`, `Bingbot`, `OAI-SearchBot`, `Claude-SearchBot`, and `PerplexityBot`), and AI answer visibility (separating cited-with-link from named-without-link) as distinct metrics so clean technical SEO never masks missing AI citations.
 
 ## Setup sequence
@@ -30,7 +30,15 @@ Use this skill to stand up a human-in-the-loop SEO system for a website using Go
 4. **Configure recurring automations and publishing boundaries.** Set up the two automations from `automations/` (wait for explicit approval before enabling schedules):
    - Daily rolling auto-fix + 14-day watch (`automations/daily-autofix-rolling-draft.md`)
    - Weekly four-track scoreboard (`automations/weekly-four-track-scoreboard.md`)
-   Confirm the publishing workflow (Git PR, CMS draft, or preview deploy) and keep every live change behind human Publish approval.
+   Confirm the publishing workflow (Git PR, CMS draft, Kylon App draft, or preview deploy) and keep every live change behind human Publish approval.
+
+## Listings: never pitch a competitor
+
+A listing move asks a site to include the brand. Before proposing one, read the target's homepage. If it sells what the site sells, it is a rival: mark it (`POST /api/competitors { relation: "rival" }`) and move on. Never pitch platforms (YouTube, LinkedIn, X, TikTok) as listings; a creator video or a post is an `other` move. The App refuses both, and only a site a person marked as a listing source may skip the proposal.
+
+## Publishing through a Kylon App
+
+When `drive.goal.publishVia` is `kylon_app`, the site is a Kylon App (`drive.goal.publishTarget` is its id). Keep one rolling draft a day: check out the App, make the change, run its validation, push a draft, and put the draft link in the move's `actionUrl` with stage `your_turn`. A person clicks Publish. Follow that App's own release rules (owners, languages, launch checks) on top of these.
 
 See `references/four-tracks.md` for exact classification criteria and safe auto-fix lanes.
 
