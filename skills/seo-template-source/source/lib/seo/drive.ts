@@ -3,6 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { executeQuery, queryRows, type DbRow } from "@/lib/db";
 import { cleanDomain, listingBlocker, type Relation } from "./screen";
+import { agentMayMove } from "./stages";
 import type { MoveKind, MoveStage, PublishVia, RuleProgress, SeoDrive, SeoMove, Who } from "./types";
 
 const id = () => randomUUID().replace(/-/g, "").slice(0, 16);
@@ -213,8 +214,10 @@ export async function updateMove(moveId: string, input: MoveInput, by: Who = "ag
   if (!m) throw new DriveError(404, "No such move.");
   const from = String(m.stage) as MoveStage;
   const to = input.stage ?? from;
-  if (by === "agent" && from === "proposed" && to !== "proposed" && to !== "dropped")
-    throw new DriveError(409, "This move waits for a person's decision. Only they can start it.");
+  if (by === "agent" && !agentMayMove(from, to))
+    throw new DriveError(409, from === "proposed"
+      ? "This move waits for a person's decision. Only they can start it."
+      : `An agent can't move a move from ${from} to ${to}. Re-propose it (stage proposed) and let a person decide.`);
   const owner = input.owner !== undefined ? short(input.owner, 128) : ((m.owner as string) ?? null);
   const ownerChanged = input.owner !== undefined && (owner ?? "").toLowerCase() !== String(m.owner ?? "").toLowerCase();
   if ((to === "proposed" && from !== "proposed") || (ownerChanged && (to === "proposed" || to === "your_turn")))
@@ -285,7 +288,14 @@ export async function undoActivity(activityId: string, by: string) {
   if (!a) throw new DriveError(404, "No such entry.");
   if (a.undone_at) return;
   const undo = (typeof a.undo === "string" ? JSON.parse(a.undo) : a.undo) as { moveId?: string } | null;
-  if (undo?.moveId) await updateMove(undo.moveId, { stage: "dropped" }, "you");
+  if (undo?.moveId) {
+    // The move may be gone (or the id was wrong when the entry was logged); still undo the entry.
+    try {
+      await updateMove(undo.moveId, { stage: "dropped" }, "you");
+    } catch (e) {
+      if (!(e instanceof DriveError && e.status === 404)) throw e;
+    }
+  }
   await executeQuery("UPDATE seo_activity SET undone_at = now(), updated_at = now() WHERE id = ?", [activityId]);
   await executeQuery("INSERT INTO seo_decisions (id, site_id, kind, decision, decided_by) VALUES (?, ?, ?, 'undone', ?)", [id(), String(a.site_id), String(a.kind), by]);
   await executeQuery("UPDATE seo_rules SET status = 'dropped', updated_at = now() WHERE site_id = ? AND kind = ?", [String(a.site_id), String(a.kind)]);
