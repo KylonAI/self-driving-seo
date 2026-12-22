@@ -29,7 +29,7 @@ export const appDefinition: AppDefinition = {
     name: "Self-driving SEO",
     description:
       "Keeps a site's SEO strategy, what AI apps answer about it, and the fixes an agent drafts and you publish, starting from the free kylon.io audit.",
-    version: "1.1.1",
+    version: "1.2.0",
     baseUrl: "https://replace-with-real-kylon-app-url.invalid",
   },
   entities: [
@@ -40,16 +40,16 @@ export const appDefinition: AppDefinition = {
       description: "The site this App works on, with its goal, positioning and brand names. Edits from the Strategy page are marked as set by you.",
       titleField: "domain",
       table: "seo_sites",
-      fields: [text("domain", "Domain", 200), text("goal", "Goal", 320), text("positioning", "Positioning", 320), { key: "brand_names", label: "Brand names", type: "json", width: 200 }, text("market", "Market", 100), text("scan_id", "Audit id", 140)],
+      fields: [text("domain", "Domain", 200), text("goal", "Goal", 320), text("positioning", "Positioning", 320), { key: "brand_names", label: "Brand names", type: "json", width: 200 }, text("market", "Market", 100), { key: "locales", label: "Languages", type: "json", width: 140 }, num("max_waiting", "Waiting limit"), text("category", "Sells", 240), select("publish_via", "Publishes via", ["github", "cms", "manual", "kylon_app"]), text("publish_target", "Publish target", 180), text("scan_id", "Audit id", 140)],
     }),
     entity({
       id: "competitors",
       label: "Competitor",
       pluralLabel: "Competitors",
-      description: "Sites AI apps cite in answers that leave the brand out, and competitors the team adds.",
+      description: "Sites AI apps cite in answers that leave the brand out, and competitors the team adds. A rival sells what you sell and is never pitched for a listing; a listing source is a list, review site, directory or forum.",
       titleField: "name",
       table: "seo_competitors",
-      fields: [text("name", "Name", 200), text("domain", "Domain", 200), num("cited_in", "Cited in"), who],
+      fields: [text("name", "Name", 200), text("domain", "Domain", 200), num("cited_in", "Cited in"), select("relation", "What it is", ["rival", "source", "unknown"]), who],
     }),
     entity({
       id: "key_pages",
@@ -67,7 +67,7 @@ export const appDefinition: AppDefinition = {
       description: "Buyer questions and brand questions asked to ChatGPT, Gemini, Google AI Mode and Claude.",
       titleField: "text",
       table: "seo_questions",
-      fields: [text("text", "Question", 420), select("kind", "Kind", ["buyer", "brand"]), { key: "tracked", label: "Tracked", type: "checkbox", width: 90 }, who],
+      fields: [text("text", "Question", 420), select("kind", "Kind", ["buyer", "brand"]), { key: "tracked", label: "Tracked", type: "checkbox", width: 90 }, text("locale", "Language", 90), who],
     }),
     entity({
       id: "answer_runs",
@@ -139,7 +139,7 @@ export const appDefinition: AppDefinition = {
       description: "One piece of work toward the goal (a page, a listing, a fix): proposed, drafting, your turn, live, measured. Keeps the evidence and the measured result.",
       titleField: "title",
       table: "seo_moves",
-      fields: [text("title", "Move", 360), select("kind", "Kind", ["page", "listing", "fix", "other"]), select("stage", "Stage", ["proposed", "drafting", "your_turn", "live", "measured", "dropped"]), text("evidence", "Evidence", 320), text("ask", "Ask", 240), { key: "action_url", label: "Link", type: "url", width: 200 }, text("result", "Result", 260), who],
+      fields: [text("title", "Move", 360), select("kind", "Kind", ["page", "listing", "fix", "other"]), select("stage", "Stage", ["proposed", "drafting", "your_turn", "live", "measured", "dropped"]), text("evidence", "Evidence", 320), text("owner", "Owner", 140), text("lane", "Lane", 140), text("locale", "Language", 90), text("target_domain", "Listing site", 180), text("ask", "Ask", 240), { key: "action_url", label: "Link", type: "url", width: 200 }, text("result", "Result", 260), who],
     }),
     entity({
       id: "decisions",
@@ -207,12 +207,14 @@ export const appDefinition: AppDefinition = {
   ],
   openapi: {
     paths: {
-      "/api/moves": { post: { summary: "Propose a move", description: "Agent: { kind: page|listing|fix|other, title, why?, evidence?, targetQuestions?: string[], stage?: proposed|drafting|your_turn }. Proposed moves show under Your turn with Go ahead / Not now.", requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["title"], properties: { kind: { type: "string" }, title: { type: "string" }, why: { type: "string" }, evidence: { type: "string" }, targetQuestions: { type: "array", items: { type: "string" } }, stage: { type: "string" } } } } } }, responses: { "201": { description: "{ id }" } } } },
+      "/api/moves": { post: { summary: "Propose a move", description: "Agent: { kind: page|listing|fix|other, title, why?, evidence?, targetQuestions?: string[], stage?: proposed|drafting|your_turn, locale?, owner?, lane?, targetDomain? }. Proposed moves show under Your turn with Go ahead / Not now. A listing needs targetDomain: a competitor (relation rival), a platform (YouTube, LinkedIn, X...) or a product the answers recommend is refused with 422; only a site a person marked as a listing source may skip the proposal. owner is who acts on it; 409 when that owner (or, with no owner, the unowned queue) already has the site's waiting limit of moves proposed or your turn.", requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["title"], properties: { kind: { type: "string" }, title: { type: "string" }, why: { type: "string" }, evidence: { type: "string" }, targetQuestions: { type: "array", items: { type: "string" } }, stage: { type: "string" }, locale: { type: "string" }, owner: { type: "string" }, lane: { type: "string" }, targetDomain: { type: "string" } } } } } }, responses: { "201": { description: "{ id }" }, "409": { description: "Waiting limit reached, or a listing that must be proposed first" }, "422": { description: "Not a site to pitch for a listing" } } } },
+      "/api/questions": { post: { summary: "Add questions to track", description: "{ questions: [{ text, kind?: buyer|brand, locale?: en }] }, up to 200. For a team that already tracks questions: import them all at once. Each question is asked in its own language. Texts already tracked are skipped.", requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["questions"] } } } }, responses: { "201": { description: "{ added, skipped }" } } } },
+      "/api/competitors": { post: { summary: "Add a site or say what it is", description: "{ name?, domain?, relation?: rival|source|unknown }. rival: sells what you sell, never pitched for a listing. source: a list, review site, directory or forum worth being on (only a person can set this). Before proposing a listing on an unknown site, read its homepage; if it sells what the site sells, mark it rival here instead.", requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } }, responses: { "201": { description: "{ id, relation }" }, "403": { description: "An Agent tried to mark a listing source" } } } },
       "/api/moves/{moveId}": { patch: { summary: "Update a move", description: "Agent: move it along. Set stage your_turn with ask, actionLabel and actionUrl (the draft or email to review); live when a person published; measured with namedAfter and result after a Monday check.", parameters: [{ name: "moveId", in: "path", required: true, schema: { type: "string" } }], requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } }, responses: { "200": { description: "Saved" } } } },
       "/api/moves/{moveId}/decide": { post: { summary: "A person decides on a move", description: "{ decision: approved | not_now }. Three same approvals in a row on a learnable kind become a rule.", parameters: [{ name: "moveId", in: "path", required: true, schema: { type: "string" } }], requestBody: { required: true, content: { "application/json": { schema: { type: "object", properties: { decision: { type: "string" } } } } } }, responses: { "200": { description: "Saved" } } } },
       "/api/activity": { post: { summary: "Log something done by itself", description: "Agent: { kind, text, detail?, undo?: { moveId } }. Shown under Done by itself; undo drops the move and any rule of that kind.", requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["kind", "text"] } } } }, responses: { "201": { description: "Logged" } } } },
       "/api/plan": { put: { summary: "Replace the Next 24 hours plan", description: "Agent: { items: [{ atLabel, text }] }, at most 8.", requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } }, responses: { "200": { description: "Saved" } } } },
-      "/api/start": { post: { summary: "Start self-driving with the start card's answers", description: "{ goal?, goalTarget?, goalOf?, goalDate?: YYYY-MM-DD, brandNames?: string[], publishVia?: github|cms|manual }. Marks the site as started.", requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } }, responses: { "200": { description: "Started" } } } },
+      "/api/start": { post: { summary: "Start self-driving with the start card's answers", description: "{ goal?, goalTarget?, goalOf?, goalDate?: YYYY-MM-DD, brandNames?: string[], publishVia?: github|cms|manual|kylon_app, publishTarget? }. kylon_app: the site is a Kylon App and publishTarget is its App id; every change goes out as a draft of that App. Marks the site as started.", requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } }, responses: { "200": { description: "Started" } } } },
       "/api/answers": { post: { summary: "Save the weekly answers", description: "Agent: { answers: [{ question, engine: chatgpt|gemini|google_ai_mode|claude, markdown, sources: [{ title, url }], searchedFor?, capturedFrom?, captureMethod?, capturedAt?, country? }] }. question is the tracked question's exact text; searchedFor is one search per line. Send every question in every app in one call, with markdown null for an answer that could not be captured. The App works out cited, mentioned or absent and the totals. Sending again on the same day (UTC) replaces those answers.", requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["answers"] } } } }, responses: { "201": { description: "{ runId, saved, answers, named, buyerAnswers, buyerNamed, missing }" } } } },
       "/api/reports": { post: { summary: "Save the weekly report", description: "Agent: { weekOf: YYYY-MM-DD (the Monday), verdict, moves: [{ title, detail }] (up to 3), checked: [{ item, decision }], agentNote? }. The same week again replaces it.", requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["weekOf", "verdict"] } } } }, responses: { "201": { description: "{ id }" } } } },
       "/api/watch": { post: { summary: "Add or update a watched page", description: "Agent: { page, publishedAt?, liveCheck? (up to 32 characters), trafficNote?, status?: watching|alert|done }. One row per page.", requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["page"] } } } }, responses: { "201": { description: "{ id }" } } } },
@@ -236,9 +238,9 @@ export const appDefinition: AppDefinition = {
       "/api/strategy": {
         patch: {
           summary: "Edit the strategy",
-          description: "Sets goal, positioning or brand names; marked as set by you. runCapUsd, the most one Automation run may spend in a day, can only be set by a person.",
-          requestBody: { required: true, content: { "application/json": { schema: { type: "object", properties: { goal: { type: "string" }, positioning: { type: "string" }, brandNames: { type: "array", items: { type: "string" } }, runCapUsd: { type: "number" } } } } } },
-          responses: { "200": { description: "Saved" }, "403": { description: "An Agent tried to change the cost cap" } },
+          description: "Sets goal, positioning, brand names, market (two-letter country), locales (languages tracked, e.g. [\"en\", \"ja\"]) or category (what the brand sells, used to screen competitors); marked as set by you. runCapUsd, the most one Automation run may spend in a day, and maxWaiting, how many moves may wait for one owner at once, can only be set by a person.",
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object", properties: { goal: { type: "string" }, positioning: { type: "string" }, brandNames: { type: "array", items: { type: "string" } }, runCapUsd: { type: "number" }, market: { type: "string" }, locales: { type: "array", items: { type: "string" } }, maxWaiting: { type: "integer" }, category: { type: "string" } } } } } },
+          responses: { "200": { description: "Saved" }, "403": { description: "An Agent tried to change the cost cap or the waiting limit" } },
         },
       },
     },
@@ -252,7 +254,7 @@ export const appDefinition: AppDefinition = {
       target: {
         kind: "prompt",
         message:
-          "Use the self-driving-seo skill. In the Self-driving SEO App, ask every tracked Question to ChatGPT and Gemini (consumer pages: treg.ai-search.chatgpt.scrape, treg.ai-search.gemini.scrape), Google AI Mode (cloro.google.serp.ai_mode) and Claude (dataforseo.ai-optimization-claude-llm-responses-live). Save every answer in one call (POST /api/answers) with full text, sources and, when the app shows them, the searches it ran; the App works out the standings and totals. Then check Google AI Overview citations and the site's links as references/deeper-checks.md in the skill says. Reserve every paid call first (POST /api/costs, automation check) and settle it after; skip and log what the cap refuses. For each live move, count how many of its target questions now name the brand, set namedAfter and a one-line result, and move it to measured once two checks have passed. Log what you did with POST /api/activity.",
+          "Use the self-driving-seo skill. In the Self-driving SEO App, ask every tracked Question, in its own language and from the site's market, to ChatGPT and Gemini (consumer pages: treg.ai-search.chatgpt.scrape, treg.ai-search.gemini.scrape), Google AI Mode (cloro.google.serp.ai_mode) and Claude (dataforseo.ai-optimization-claude-llm-responses-live). Save every answer in one call (POST /api/answers) with full text, sources and, when the app shows them, the searches it ran; the App works out the standings and totals. Then check Google AI Overview citations and the site's links as references/deeper-checks.md in the skill says. Reserve every paid call first (POST /api/costs, automation check) and settle it after; skip and log what the cap refuses. For each live move, count how many of its target questions now name the brand, set namedAfter and a one-line result, and move it to measured once two checks have passed. Log what you did with POST /api/activity.",
       },
       delivery: { publish: false },
     },
@@ -264,7 +266,7 @@ export const appDefinition: AppDefinition = {
       target: {
         kind: "prompt",
         message:
-          "Use the self-driving-seo skill. Read the Self-driving SEO App's goal, latest answers, searches where an AI Overview cites a competitor but not the site (GET /api/ai-overviews?limit=20), open site problems, rules and Search Console (if connected). Propose at most three new moves (POST /api/moves) that most help the goal, each with evidence and target questions; put link problems of one kind together in one fix move; keep at most three waiting for a person. Follow learned rules: what a rule covers, do by itself and log it with undo. Reserve every paid call first (POST /api/costs, automation plan). Replace the Next 24 hours plan (PUT /api/plan).",
+          "Use the self-driving-seo skill. Read the Self-driving SEO App's goal, latest answers, searches where an AI Overview cites a competitor but not the site (GET /api/ai-overviews?limit=20), open site problems, rules and Search Console (if connected). Propose at most three new moves (POST /api/moves) that most help the goal, each with evidence, target questions, and the owner and language when the team has set them; put link problems of one kind together in one fix move; never more waiting than the site's waiting limit (a 409 means the queue is full: stop proposing). For a listing, set targetDomain and first read that site's homepage: if it sells what the site sells, mark it rival (POST /api/competitors) and pick another; never pitch YouTube, LinkedIn or other platforms as listings. Follow learned rules: what a rule covers, do by itself and log it with undo. Reserve every paid call first (POST /api/costs, automation plan). Replace the Next 24 hours plan (PUT /api/plan).",
       },
       delivery: { publish: false },
     },
@@ -276,7 +278,7 @@ export const appDefinition: AppDefinition = {
       target: {
         kind: "prompt",
         message:
-          "Use the self-driving-seo skill. For moves in drafting, write the change into today's single rolling draft (GitHub PR, CMS draft, or a paste-ready file, as the site's publish setting says; never robots.txt, deleting pages or tracking), set the Site problems it covers to in_draft (PATCH /api/findings), draft listing outreach as an email Draft Card, then set the move to your_turn with ask, actionLabel and actionUrl. Watch live moves daily for 14 days with POST /api/watch (page up, tags intact, Search Console not down over 25%); alert with Revert or Keep watching only on a confirmed break. Reserve every paid call first (POST /api/costs, automation drive). Log what you did by itself and refresh the plan.",
+          "Use the self-driving-seo skill. For moves in drafting, write the change into today's single rolling draft (GitHub PR, CMS draft, a draft of the site's Kylon App when publishVia is kylon_app (check out the App in publishTarget, edit, validate, push a draft, and put the draft link in actionUrl; a person clicks Publish), or a paste-ready file, as the site's publish setting says; never robots.txt, deleting pages or tracking), set the Site problems it covers to in_draft (PATCH /api/findings), draft listing outreach as an email Draft Card, then set the move to your_turn with ask, actionLabel and actionUrl. Watch live moves daily for 14 days with POST /api/watch (page up, tags intact, Search Console not down over 25%); alert with Revert or Keep watching only on a confirmed break. Reserve every paid call first (POST /api/costs, automation drive). Log what you did by itself and refresh the plan.",
       },
       delivery: { publish: true },
     },

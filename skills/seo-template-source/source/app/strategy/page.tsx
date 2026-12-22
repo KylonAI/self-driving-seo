@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Box, ImportAudit, Page, Prov, WithState } from "@/components/seo-kit";
-import { useDropRule, useUpdateStrategy } from "@/lib/seo/client";
+import { useDropRule, useSetRelation, useUpdateStrategy } from "@/lib/seo/client";
 
 function EditableText({ label, value, onSave, placeholder }: { label: string; value: string | null; onSave: (v: string) => void; placeholder: string }) {
   const [editing, setEditing] = useState(false);
@@ -21,11 +21,13 @@ function EditableText({ label, value, onSave, placeholder }: { label: string; va
   );
 }
 
+const PUBLISH: Record<string, string> = { github: "GitHub pull request", cms: "CMS draft", manual: "Paste-ready file", kylon_app: "Kylon App draft" };
 const RUN: Record<string, string> = { check: "Monday check", plan: "Monday plan", drive: "Daily drive", report: "Monday report", manual: "Asked by you" };
 
 export default function Strategy() {
   const update = useUpdateStrategy();
   const drop = useDropRule();
+  const relation = useSetRelation();
   return (
     <WithState>
       {(s) => (
@@ -38,8 +40,16 @@ export default function Strategy() {
               <dd className="flex flex-col gap-0.5"><EditableText label="Brand names" value={s.site.brandNames.join(", ")} placeholder="Add brand names" onSave={(v) => update.mutate({ brandNames: v.split(",").map((x) => x.trim()).filter(Boolean) })} /><Prov who={s.site.brandBy} /></dd>
               <dt className="text-zinc-500">Positioning</dt>
               <dd className="flex flex-col gap-0.5"><EditableText label="Positioning" value={s.site.positioning} placeholder="Add how you want AI to describe you" onSave={(positioning) => update.mutate({ positioning })} /><Prov who={s.site.positioningBy} /></dd>
+              <dt className="text-zinc-500">Sells</dt>
+              <dd><EditableText label="What you sell" value={s.site.category} placeholder="Add what you sell in a few words; sites that sell the same are never pitched for a listing" onSave={(category) => update.mutate({ category })} /></dd>
               <dt className="text-zinc-500">Market</dt>
-              <dd>{s.site.market === "US" ? "United States, English" : s.site.market}</dd>
+              <dd><EditableText label="Market" value={s.site.market} placeholder="Two-letter country, e.g. US" onSave={(market) => update.mutate({ market })} /></dd>
+              <dt className="text-zinc-500">Languages</dt>
+              <dd><EditableText label="Languages" value={s.site.locales.join(", ")} placeholder="e.g. en, ja" onSave={(v) => update.mutate({ locales: v.split(",").map((x) => x.trim()).filter(Boolean) })} /></dd>
+              <dt className="text-zinc-500">Waiting at once</dt>
+              <dd><EditableText label="Waiting limit" value={`${s.site.maxWaiting} per person`} placeholder="e.g. 3" onSave={(v) => { const n = Number(v.replace(/[^0-9]/g, "")); if (Number.isInteger(n) && n > 0) update.mutate({ maxWaiting: n }); }} /></dd>
+              <dt className="text-zinc-500">Publishes via</dt>
+              <dd>{PUBLISH[s.drive.goal.publishVia ?? ""] ?? "Not set yet"}{s.drive.goal.publishTarget ? <span className="text-zinc-400"> · {s.drive.goal.publishTarget}</span> : null}</dd>
             </dl>
           </Box>
           <Box title="Cost cap">
@@ -59,13 +69,28 @@ export default function Strategy() {
           </Box>
           <Box title="Sites AI cites instead">
             <table className="w-full text-sm">
-              <thead><tr className="border-b border-zinc-200 text-left text-zinc-500"><th className="py-2 font-medium">Site</th><th className="py-2 font-medium">Cited in answers that leave you out</th><th className="py-2 font-medium">Added by</th></tr></thead>
+              <thead><tr className="border-b border-zinc-200 text-left text-zinc-500"><th className="py-2 font-medium">Site</th><th className="py-2 font-medium">Cited in answers that leave you out</th><th className="py-2 font-medium">What it is</th><th className="py-2 font-medium">Added by</th></tr></thead>
               <tbody>
                 {s.competitors.map((c) => (
-                  <tr key={c.id} className="border-b border-zinc-100 last:border-0"><td className="py-2">{c.name}</td><td className="py-2">{c.citedIn}</td><td className="py-2"><Prov who={c.addedBy} at={c.updatedAt} /></td></tr>
+                  <tr key={c.id} className="border-b border-zinc-100 last:border-0">
+                    <td className="py-2">{c.name}</td>
+                    <td className="py-2">{c.citedIn}</td>
+                    <td className="py-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {(["rival", "source"] as const).map((r) => (
+                          <button key={r} type="button" disabled={relation.isPending} onClick={() => relation.mutate({ name: c.name, domain: c.domain, relation: c.relation === r ? "unknown" : r })} className={`rounded-md border px-2 py-0.5 text-xs ${c.relation === r ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-600"}`}>
+                            {r === "rival" ? "Competitor" : "Listing source"}
+                          </button>
+                        ))}
+                      </div>
+                    </td>
+                    <td className="py-2"><Prov who={c.addedBy} at={c.updatedAt} /></td>
+                  </tr>
                 ))}
               </tbody>
             </table>
+            <p className="mt-2 text-xs text-zinc-500">Competitors are never pitched for a listing. A listing source is a list, review site, directory or forum; the agent only gets listed on a site without asking once you mark it here.</p>
+            {relation.isError && <p className="mt-1 text-xs text-red-700">{relation.error.message}</p>}
           </Box>
           <Box title="Key pages">
             <table className="w-full text-sm">
@@ -75,7 +100,7 @@ export default function Strategy() {
           </Box>
           <Box title="Tracked questions">
             <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-sm">
-              {s.questions.map((q) => (<li key={q.id}>{q.text} <span className="text-zinc-400">· {q.kind === "brand" ? "about you" : "buyer question"}</span></li>))}
+              {s.questions.map((q) => (<li key={q.id}>{q.text} <span className="text-zinc-400">· {q.kind === "brand" ? "about you" : "buyer question"}{s.site.locales.length > 1 ? ` · ${q.locale.toUpperCase()}` : ""}</span></li>))}
             </ol>
             <p className="mt-3 text-xs text-zinc-500">Asked to ChatGPT, Gemini, Google AI Mode and Claude every Monday once the weekly check is on.</p>
           </Box>

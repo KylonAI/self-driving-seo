@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { executeQuery, queryRows, type DbRow } from "@/lib/db";
 import { loadDeep } from "./deep";
 import { createMove, loadDrive, logActivity, replacePlan } from "./drive";
+import { cleanDomain, isPlatform, isRecommendedProduct, listingBlocker, looksLikeRival, type Relation } from "./screen";
 import type { AnswerSource, AnswerStatus, SeoAnswer, SeoState, Who } from "./types";
 
 const SCAN_API = process.env.SEO_SCAN_API_BASE ?? "https://kylon.io/api/seo-diagnosis";
@@ -27,7 +28,7 @@ export async function loadState(): Promise<SeoState> {
   const [site] = await queryRows<DbRow>("SELECT * FROM seo_sites ORDER BY created_at LIMIT 1");
   const empty: SeoState = {
     site: null, competitors: [], keyPages: [], questions: [], runs: [], answers: [], findings: [], fixes: [], watch: [], log: [], reports: [],
-    drive: { goal: { target: null, of: null, date: null, startedAt: null, publishVia: null }, moves: [], rules: [], ruleProgress: [], activity: [], plan: [], doneByItselfWeek: 0, tookOverPct: null },
+    drive: { goal: { target: null, of: null, date: null, startedAt: null, publishVia: null, publishTarget: null }, moves: [], rules: [], ruleProgress: [], activity: [], plan: [], doneByItselfWeek: 0, tookOverPct: null },
     linkCheck: null, costRuns: [],
   };
   if (!site) return empty;
@@ -62,10 +63,13 @@ export async function loadState(): Promise<SeoState> {
       brandBy: (site.brand_by as Who) ?? null,
       createdAt: iso(site.created_at) ?? "",
       runCapUsd: Number(site.run_cap_usd),
+      locales: json<string[]>(site.locales, ["en"]),
+      maxWaiting: Number(site.max_waiting ?? 3),
+      category: (site.category as string) ?? null,
     },
-    competitors: competitors.map((r) => ({ id: String(r.id), name: String(r.name), domain: (r.domain as string) ?? null, citedIn: Number(r.cited_in), addedBy: r.added_by as Who, updatedAt: iso(r.updated_at) ?? "" })),
+    competitors: competitors.map((r) => ({ id: String(r.id), name: String(r.name), domain: (r.domain as string) ?? null, citedIn: Number(r.cited_in), relation: ((r.relation as string) ?? "unknown") as Relation, addedBy: r.added_by as Who, updatedAt: iso(r.updated_at) ?? "" })),
     keyPages: keyPages.map((r) => ({ id: String(r.id), path: String(r.path), role: String(r.role), target: (r.target as string) ?? null, addedBy: r.added_by as Who, updatedAt: iso(r.updated_at) ?? "" })),
-    questions: questions.map((r) => ({ id: String(r.id), text: String(r.text), kind: r.kind as "buyer" | "brand", tracked: Boolean(r.tracked), addedBy: r.added_by as Who })),
+    questions: questions.map((r) => ({ id: String(r.id), text: String(r.text), kind: r.kind as "buyer" | "brand", tracked: Boolean(r.tracked), locale: String(r.locale ?? "en"), addedBy: r.added_by as Who })),
     runs: runs.map((r) => ({ id: String(r.id), source: String(r.source), scanId: (r.scan_id as string) ?? null, ranAt: iso(r.ran_at) ?? "", answers: Number(r.answers), named: Number(r.named), buyerAnswers: Number(r.buyer_answers), buyerNamed: Number(r.buyer_named) })),
     answers: answers.map(toAnswer),
     findings: findings.map((r) => ({ id: String(r.id), kind: String(r.kind), page: (r.page as string) ?? null, detail: (r.detail as string) ?? null, severity: String(r.severity), status: String(r.status) })),
@@ -128,24 +132,28 @@ export async function importScan(scanId: string): Promise<{ siteId: string; runI
     domain?: string;
     status?: string;
     createdAt?: string;
-    stages?: { brand?: string; aiAnswers?: ScanAnswer[]; siteResult?: { topFindings?: { id: string; page: string; detail: string; severity: string }[] }; questions?: string[] };
+    stages?: {
+      brand?: string; aiAnswers?: ScanAnswer[]; siteResult?: { topFindings?: { id: string; page: string; detail: string; severity: string }[] }; questions?: string[];
+      v3?: { category?: string };
+    };
   };
   if (scan.status !== "completed") throw new ImportError(409, "That audit hasn't finished yet. Try again in a minute.");
   const domain = String(scan.domain ?? "").toLowerCase().replace(/^www\./, "");
   if (!domain) throw new ImportError(422, "The audit has no site.");
   const stages = scan.stages ?? {};
   const brand = (stages.brand ?? domain.split(".")[0]).trim();
+  const category = typeof stages.v3?.category === "string" ? stages.v3.category.trim().slice(0, 300) || null : null;
   const aiAnswers = stages.aiAnswers ?? [];
 
   const [existing] = await queryRows<DbRow>("SELECT id FROM seo_sites WHERE domain = ?", [domain]);
   const siteId = existing ? String(existing.id) : id();
   if (!existing) {
     await executeQuery(
-      "INSERT INTO seo_sites (id, domain, brand_names, market, scan_id, brand_by) VALUES (?, ?, ?, 'US', ?, 'audit')",
-      [siteId, domain, JSON.stringify([...new Set([brand, domain])]), scanId],
+      "INSERT INTO seo_sites (id, domain, brand_names, market, scan_id, brand_by, category) VALUES (?, ?, ?, 'US', ?, 'audit', ?)",
+      [siteId, domain, JSON.stringify([...new Set([brand, domain])]), scanId, category],
     );
   } else {
-    await executeQuery("UPDATE seo_sites SET scan_id = ?, updated_at = now() WHERE id = ?", [scanId, siteId]);
+    await executeQuery("UPDATE seo_sites SET scan_id = ?, category = COALESCE(category, ?), updated_at = now() WHERE id = ?", [scanId, category, siteId]);
   }
 
   // Questions, one per distinct prompt; the brand question is the one that names the brand.
@@ -195,11 +203,14 @@ export async function importScan(scanId: string): Promise<{ siteId: string; runI
       if (clean && clean !== domain && !clean.endsWith(`.${domain}`)) cited.set(clean, (cited.get(clean) ?? 0) + 1);
     }
   }
+  // A site the answers recommend as a product starts out as a rival; a person can change it.
+  const answerTexts = aiAnswers.map((a) => a.markdown ?? "");
   for (const [d, n] of [...cited].sort((x, y) => y[1] - x[1]).slice(0, 6)) {
+    const relation: Relation = !isPlatform(d) && isRecommendedProduct(d, answerTexts) ? "rival" : "unknown";
     await executeQuery(
-      `INSERT INTO seo_competitors (id, site_id, name, domain, cited_in, added_by) VALUES (?, ?, ?, ?, ?, 'audit')
+      `INSERT INTO seo_competitors (id, site_id, name, domain, cited_in, relation, added_by) VALUES (?, ?, ?, ?, ?, ?, 'audit')
        ON CONFLICT (site_id, name) DO UPDATE SET cited_in = EXCLUDED.cited_in, updated_at = now()`,
-      [id(), siteId, d, d, n],
+      [id(), siteId, d, d, n, relation],
     );
   }
 
@@ -219,7 +230,7 @@ export async function importScan(scanId: string): Promise<{ siteId: string; runI
   const named = aiAnswers.filter((a) => isNamed(a.status)).length;
   const buyerNamed = buyer.filter((a) => isNamed(a.status)).length;
   const [moveCount] = await queryRows<DbRow>("SELECT count(*)::int AS n FROM seo_moves WHERE site_id = ?", [siteId]);
-  if (!Number(moveCount?.n ?? 0)) await seedDrive({ siteId, scanId, brand, domain, buyer, buyerNamed, aiAnswers, cited: [...cited].sort((x, y) => y[1] - x[1]), findings });
+  if (!Number(moveCount?.n ?? 0)) await seedDrive({ siteId, scanId, brand, domain, category, buyer, buyerNamed, aiAnswers, cited: [...cited].sort((x, y) => y[1] - x[1]), findings });
   await executeQuery("INSERT INTO seo_research_log (id, site_id, summary, created_by) VALUES (?, ?, ?, 'audit')", [
     id(),
     siteId,
@@ -235,7 +246,10 @@ export class ImportError extends Error {
 }
 
 /** Edits from the Strategy page. Every value written here is marked as set by you. */
-export async function updateStrategy(input: { goal?: string; positioning?: string; brandNames?: string[]; runCapUsd?: number }) {
+export async function updateStrategy(input: {
+  goal?: string; positioning?: string; brandNames?: string[]; runCapUsd?: number;
+  market?: string; locales?: string[]; maxWaiting?: number; category?: string;
+}) {
   const [site] = await queryRows<DbRow>("SELECT id FROM seo_sites ORDER BY created_at LIMIT 1");
   if (!site) throw new ImportError(404, "Import an audit first.");
   if (input.goal !== undefined) await executeQuery("UPDATE seo_sites SET goal = ?, goal_by = 'you', updated_at = now() WHERE id = ?", [input.goal.slice(0, 2000), String(site.id)]);
@@ -245,8 +259,85 @@ export async function updateStrategy(input: { goal?: string; positioning?: strin
     if (!Number.isFinite(input.runCapUsd) || input.runCapUsd < 0 || input.runCapUsd > 100) throw new ImportError(400, "The cap must be between $0 and $100.");
     await executeQuery("UPDATE seo_sites SET run_cap_usd = ?, updated_at = now() WHERE id = ?", [input.runCapUsd, String(site.id)]);
   }
+  if (input.market !== undefined) {
+    const market = String(input.market).trim().toUpperCase();
+    if (!/^[A-Z]{2}$/.test(market)) throw new ImportError(400, "Market must be a two-letter country code such as US, JP or GB.");
+    await executeQuery("UPDATE seo_sites SET market = ?, updated_at = now() WHERE id = ?", [market, String(site.id)]);
+  }
+  if (input.locales !== undefined) {
+    const locales = [...new Set((input.locales ?? []).map((l) => String(l).trim().toLowerCase()).filter(Boolean))].slice(0, 12);
+    if (!locales.length || locales.some((l) => !LOCALE.test(l))) throw new ImportError(400, "Languages must be codes such as en, ja or pt-br.");
+    await executeQuery("UPDATE seo_sites SET locales = ?, updated_at = now() WHERE id = ?", [JSON.stringify(locales), String(site.id)]);
+  }
+  if (input.maxWaiting !== undefined) {
+    if (!Number.isInteger(input.maxWaiting) || input.maxWaiting < 1 || input.maxWaiting > 50) throw new ImportError(400, "The waiting limit must be a whole number from 1 to 50.");
+    await executeQuery("UPDATE seo_sites SET max_waiting = ?, updated_at = now() WHERE id = ?", [input.maxWaiting, String(site.id)]);
+  }
+  if (input.category !== undefined) await executeQuery("UPDATE seo_sites SET category = ?, updated_at = now() WHERE id = ?", [input.category.trim().slice(0, 300) || null, String(site.id)]);
 }
 
+const LOCALE = /^[a-z]{2,3}(-[a-z0-9]{2,8})?$/;
+
+/** Adds questions in bulk (a team's existing tracked list). Existing texts are left as they are. */
+export async function addQuestions(items: { text?: string; kind?: string; locale?: string }[], by: Who) {
+  const [site] = await queryRows<DbRow>("SELECT id FROM seo_sites ORDER BY created_at LIMIT 1");
+  if (!site) throw new ImportError(404, "Import an audit first.");
+  if (!Array.isArray(items) || !items.length) throw new ImportError(400, "Send questions: [{ text, kind, locale }].");
+  if (items.length > 200) throw new ImportError(400, "Up to 200 questions at a time.");
+  let added = 0;
+  for (const q of items) {
+    const text = String(q.text ?? "").trim().slice(0, 500);
+    if (!text) continue;
+    const kind = q.kind === "brand" ? "brand" : "buyer";
+    const loc = String(q.locale ?? "en").trim().toLowerCase();
+    if (!LOCALE.test(loc)) throw new ImportError(400, `"${loc}" is not a language code.`);
+    const rows = await queryRows<DbRow>(
+      "INSERT INTO seo_questions (id, site_id, text, kind, locale, added_by) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (site_id, text) DO NOTHING RETURNING id",
+      [id(), String(site.id), text, kind, loc, by],
+    );
+    added += rows.length;
+  }
+  return { added, skipped: items.length - added };
+}
+
+/**
+ * Adds a competitor or a listing source, or changes what an existing one is.
+ * "rival" sells what you sell: never pitched for a listing. "source" is a list, review site,
+ * directory or forum worth being on.
+ */
+export async function upsertCompetitor(input: { name?: string; domain?: string; relation?: string }, by: Who) {
+  const [site] = await queryRows<DbRow>("SELECT id FROM seo_sites ORDER BY created_at LIMIT 1");
+  if (!site) throw new ImportError(404, "Import an audit first.");
+  const domain = input.domain ? cleanDomain(input.domain) : null;
+  const name = String(input.name ?? domain ?? "").trim().slice(0, 255);
+  if (!name) throw new ImportError(400, "Send a name or a domain.");
+  const relation = (["rival", "source", "unknown"] as const).find((r) => r === input.relation);
+  if (input.relation !== undefined && !relation) throw new ImportError(400, "relation must be rival, source or unknown.");
+  if (relation === "source" && domain && isPlatform(domain)) throw new ImportError(422, listingBlocker({ domain }) ?? "Not a listing site.");
+  const [row] = await queryRows<DbRow>(
+    `INSERT INTO seo_competitors (id, site_id, name, domain, cited_in, relation, added_by) VALUES (?, ?, ?, ?, 0, ?, ?)
+     ON CONFLICT (site_id, name) DO UPDATE SET domain = COALESCE(EXCLUDED.domain, seo_competitors.domain),
+       relation = CASE WHEN ?::text IS NULL THEN seo_competitors.relation ELSE EXCLUDED.relation END, updated_at = now()
+     RETURNING id, relation`,
+    [id(), String(site.id), name, domain, relation ?? "unknown", by, relation ?? null],
+  );
+  return { id: String(row.id), relation: String(row.relation) };
+}
+
+
+/** A site's homepage title and description, to tell a list from a rival. Null when it can't be read. */
+async function homepageText(domain: string): Promise<string | null> {
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(domain)) return null;
+  try {
+    const res = await fetch(`https://${domain}/`, { redirect: "follow", signal: AbortSignal.timeout(6000), headers: { "user-agent": "Mozilla/5.0 (compatible; SelfDrivingSEO/1.2)" } });
+    if (!res.ok) return null;
+    const html = (await res.text()).slice(0, 200_000);
+    const pick = (re: RegExp) => html.match(re)?.[1] ?? "";
+    return [pick(/<title[^>]*>([^<]*)<\/title>/i), pick(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)/i), pick(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']*)/i)].join(" ").trim() || null;
+  } catch {
+    return null;
+  }
+}
 
 const ENGINE_NAMES: Record<string, string> = { chatgpt: "ChatGPT", gemini: "Gemini", google_ai_mode: "AI Mode", claude: "Claude" };
 
@@ -255,7 +346,7 @@ const ENGINE_NAMES: Record<string, string> = { chatgpt: "ChatGPT", gemini: "Gemi
  * what was done, so the Self-driving page has something real to show on day one.
  */
 async function seedDrive(x: {
-  siteId: string; scanId: string; brand: string; domain: string; buyer: ScanAnswer[]; buyerNamed: number; aiAnswers: ScanAnswer[];
+  siteId: string; scanId: string; brand: string; domain: string; category: string | null; buyer: ScanAnswer[]; buyerNamed: number; aiAnswers: ScanAnswer[];
   cited: [string, number][]; findings: { id: string; page: string; detail: string; severity: string }[];
 }) {
   const total = x.buyer.filter((a) => a.status !== "error").length;
@@ -282,17 +373,25 @@ async function seedDrive(x: {
     });
   }
   // 2. The site AI cites most in answers that leave the brand out: get listed there.
-  // Skip sites that are themselves the products AI recommends (their name appears in the answers):
-  // you get listed on lists, reviews and forums, not on a competitor.
-  const texts = x.buyer.map((a) => (a.markdown ?? "").toLowerCase());
-  const isProduct = (d: string) => {
-    const stem = d.split(".").slice(0, -1).join(".") || d;
-    return stem.length > 2 && texts.filter((t) => t.includes(stem)).length >= 2;
-  };
-  const [site, n] = x.cited.find(([d]) => !isProduct(d)) ?? x.cited[0] ?? [];
+  // Only a site that can list you: not a platform (YouTube, LinkedIn), not a product the answers
+  // recommend, and not a site whose own homepage says it sells what you sell. None left: no move.
+  const texts = x.aiAnswers.map((a) => a.markdown ?? "");
+  let site: string | undefined;
+  let n = 0;
+  for (const [d, count] of x.cited) {
+    if (listingBlocker({ domain: d, answerTexts: texts })) continue;
+    const rival = looksLikeRival(x.category, await homepageText(d));
+    if (rival.rival) {
+      await executeQuery("UPDATE seo_competitors SET relation = 'rival', updated_at = now() WHERE site_id = ? AND domain = ? AND relation = 'unknown'", [x.siteId, d]);
+      continue;
+    }
+    [site, n] = [d, count];
+    break;
+  }
   if (site) {
     await createMove({
       kind: "listing",
+      targetDomain: site,
       title: `Get ${x.brand} listed on ${site}`,
       why: `AI apps cite ${site} when they answer your buyer questions without you.`,
       evidence: `Cited in ${n} of the ${x.buyer.length} buyer answers that leave ${x.brand} out.`,

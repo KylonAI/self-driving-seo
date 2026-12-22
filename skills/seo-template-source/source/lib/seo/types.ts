@@ -1,4 +1,5 @@
 import type { AioGroup } from "./citations";
+import type { Relation } from "./screen";
 
 export type Who = "you" | "agent" | "audit";
 export type AnswerStatus = "cited" | "mentioned" | "absent" | "error";
@@ -38,11 +39,17 @@ export interface SeoSite {
   brandBy: Who | null;
   createdAt: string;
   runCapUsd: number;
+  /** Languages the site is tracked in, e.g. ["en", "ja"]; each question and move can carry one. */
+  locales: string[];
+  /** Most moves that may wait for one owner (or for anyone, on moves with no owner) at once. */
+  maxWaiting: number;
+  /** What the brand sells, in a few words; competitors are screened against it. */
+  category: string | null;
 }
 
-export interface SeoCompetitor { id: string; name: string; domain: string | null; citedIn: number; addedBy: Who; updatedAt: string }
+export interface SeoCompetitor { id: string; name: string; domain: string | null; citedIn: number; relation: Relation; addedBy: Who; updatedAt: string }
 export interface SeoKeyPage { id: string; path: string; role: string; target: string | null; addedBy: Who; updatedAt: string }
-export interface SeoQuestion { id: string; text: string; kind: "buyer" | "brand"; tracked: boolean; addedBy: Who }
+export interface SeoQuestion { id: string; text: string; kind: "buyer" | "brand"; tracked: boolean; locale: string; addedBy: Who }
 export interface SeoRun { id: string; source: string; scanId: string | null; ranAt: string; answers: number; named: number; buyerAnswers: number; buyerNamed: number }
 export interface SeoFinding { id: string; kind: string; page: string | null; detail: string | null; severity: string; status: string }
 export interface SeoFix { id: string; title: string; page: string | null; diff: string | null; status: string; previewUrl: string | null; publishedAt: string | null; createdAt: string }
@@ -100,6 +107,14 @@ export interface SeoMove {
   namedBefore: number | null;
   namedAfter: number | null;
   result: string | null;
+  /** Language of the change, when the site has more than one. */
+  locale: string | null;
+  /** Who acts on it: a workspace member's name or id. */
+  owner: string | null;
+  /** The team's own name for the line of work, e.g. "competitor pages". */
+  lane: string | null;
+  /** For a listing: the site to get listed on. */
+  targetDomain: string | null;
   addedBy: Who;
   createdAt: string;
   updatedAt: string;
@@ -108,7 +123,8 @@ export interface SeoRule { id: string; kind: string; rule: string; learnedBy: st
 export interface SeoActivity { id: string; kind: string; text: string; detail: string | null; canUndo: boolean; undoneAt: string | null; createdAt: string }
 export interface SeoPlanItem { id: string; atLabel: string; text: string }
 export interface RuleProgress { kind: string; label: string; streak: number }
-export interface SeoGoal { target: number | null; of: number | null; date: string | null; startedAt: string | null; publishVia: string | null }
+export type PublishVia = "github" | "cms" | "manual" | "kylon_app";
+export interface SeoGoal { target: number | null; of: number | null; date: string | null; startedAt: string | null; publishVia: string | null; publishTarget: string | null }
 export interface SeoDrive {
   goal: SeoGoal;
   moves: SeoMove[];

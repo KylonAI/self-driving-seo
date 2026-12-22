@@ -2,7 +2,8 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { executeQuery, queryRows, type DbRow } from "@/lib/db";
-import type { MoveKind, MoveStage, RuleProgress, SeoDrive, SeoMove, Who } from "./types";
+import { cleanDomain, listingBlocker, type Relation } from "./screen";
+import type { MoveKind, MoveStage, PublishVia, RuleProgress, SeoDrive, SeoMove, Who } from "./types";
 
 const id = () => randomUUID().replace(/-/g, "").slice(0, 16);
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : v == null ? null : String(v));
@@ -43,6 +44,7 @@ export async function loadDrive(siteId: string, site: DbRow): Promise<SeoDrive> 
       date: site.goal_date ? String(iso(site.goal_date)).slice(0, 10) : null,
       startedAt,
       publishVia: (site.publish_via as string) ?? null,
+      publishTarget: (site.publish_target as string) ?? null,
     },
     moves: moves.map(toMove),
     rules: rules.map((r) => ({ id: String(r.id), kind: String(r.kind), rule: String(r.rule), learnedBy: (r.learned_by as string) ?? null, status: String(r.status), createdAt: iso(r.created_at) ?? "" })),
@@ -81,6 +83,10 @@ function toMove(r: DbRow): SeoMove {
     namedBefore: r.named_before == null ? null : Number(r.named_before),
     namedAfter: r.named_after == null ? null : Number(r.named_after),
     result: (r.result as string) ?? null,
+    locale: (r.locale as string) ?? null,
+    owner: (r.owner as string) ?? null,
+    lane: (r.lane as string) ?? null,
+    targetDomain: (r.target_domain as string) ?? null,
     addedBy: r.added_by as Who,
     createdAt: iso(r.created_at) ?? "",
     updatedAt: iso(r.updated_at) ?? "",
@@ -93,10 +99,14 @@ export class DriveError extends Error {
   }
 }
 
-async function siteId(): Promise<string> {
-  const [site] = await queryRows<DbRow>("SELECT id FROM seo_sites ORDER BY created_at LIMIT 1");
+async function theSite(): Promise<DbRow> {
+  const [site] = await queryRows<DbRow>("SELECT * FROM seo_sites ORDER BY created_at LIMIT 1");
   if (!site) throw new DriveError(404, "Import an audit first.");
-  return String(site.id);
+  return site;
+}
+
+async function siteId(): Promise<string> {
+  return String((await theSite()).id);
 }
 
 export async function logActivity(input: { kind: string; text: string; detail?: string | null; undo?: unknown }) {
@@ -119,20 +129,74 @@ export interface MoveInput {
   namedBefore?: number | null;
   namedAfter?: number | null;
   result?: string | null;
+  locale?: string | null;
+  owner?: string | null;
+  lane?: string | null;
+  targetDomain?: string | null;
+}
+
+const LOCALE = /^[a-z]{2,3}(-[a-z0-9]{2,8})?$/i;
+const short = (v: string | null | undefined, max: number) => (v == null ? null : String(v).trim().slice(0, max) || null);
+function locale(v: string | null | undefined) {
+  if (v == null || v === "") return null;
+  if (!LOCALE.test(String(v))) throw new DriveError(400, "Locale must be a language code such as en, ja or pt-BR.");
+  return String(v).toLowerCase();
+}
+
+/**
+ * Screens a listing target: never a competitor, never a platform, never a product the answers
+ * recommend (unless a person marked the site as a listing source). Returns the site's relation.
+ */
+async function screenListing(sid: string, domain: string | null | undefined): Promise<{ domain: string; relation: Relation }> {
+  const d = cleanDomain(domain ?? "");
+  const [comp] = d ? await queryRows<DbRow>("SELECT relation FROM seo_competitors WHERE site_id = ? AND (domain = ? OR name = ?) LIMIT 1", [sid, d, d]) : [];
+  const relation = ((comp?.relation as string) ?? "unknown") as Relation;
+  const [run] = await queryRows<DbRow>("SELECT id FROM seo_answer_runs WHERE site_id = ? ORDER BY ran_at DESC LIMIT 1", [sid]);
+  const texts = run ? (await queryRows<DbRow>("SELECT markdown FROM seo_answers WHERE run_id = ? AND markdown IS NOT NULL", [String(run.id)])).map((r) => String(r.markdown)) : [];
+  const blocker = listingBlocker({ domain: d, relation, answerTexts: texts });
+  if (blocker) throw new DriveError(422, blocker);
+  return { domain: d, relation };
+}
+
+/** Moves waiting for a person: proposed or your turn. Per owner when the move has one. */
+async function waitingCount(sid: string, owner: string | null) {
+  const [row] = await queryRows<DbRow>(
+    `SELECT count(*)::int AS n FROM seo_moves WHERE site_id = ? AND stage IN ('proposed', 'your_turn') AND ${owner ? "owner = ?" : "owner IS NULL"}`,
+    owner ? [sid, owner] : [sid],
+  );
+  return Number(row?.n ?? 0);
 }
 
 const STAGES: MoveStage[] = ["proposed", "drafting", "your_turn", "live", "measured", "dropped"];
 const KINDS: MoveKind[] = ["page", "listing", "fix", "other"];
 
 export async function createMove(input: MoveInput, by: Who = "agent") {
-  const sid = await siteId();
+  const site = await theSite();
+  const sid = String(site.id);
   if (!input.title?.trim()) throw new DriveError(400, "A move needs a title.");
   const kind = KINDS.includes(input.kind as MoveKind) ? input.kind! : "other";
   const stage = STAGES.includes(input.stage as MoveStage) ? input.stage! : "proposed";
+  const owner = short(input.owner, 128);
+  const lane = short(input.lane, 64);
+  const loc = locale(input.locale);
+  let targetDomain = short(input.targetDomain, 255);
+  if (kind === "listing") {
+    const screened = await screenListing(sid, targetDomain);
+    targetDomain = screened.domain;
+    // A learned rule lets the agent start a listing without asking, but only on a site a person
+    // has already marked as a listing source. Anything else waits as a proposal.
+    if (by === "agent" && stage !== "proposed" && screened.relation !== "source")
+      throw new DriveError(409, `Propose ${targetDomain} first: only sites marked as a listing source can skip the ask.`);
+  }
+  if (stage === "proposed" || stage === "your_turn") {
+    const limit = Number(site.max_waiting ?? 3);
+    if ((await waitingCount(sid, owner)) >= limit)
+      throw new DriveError(409, `${limit} moves already wait for ${owner ?? "a person"}. Finish or drop one before adding another.`);
+  }
   const moveId = id();
   await executeQuery(
-    "INSERT INTO seo_moves (id, site_id, kind, title, why, evidence, target_questions, stage, ask, action_label, action_url, named_before, added_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    [moveId, sid, kind, input.title.trim().slice(0, 300), input.why ?? null, input.evidence ?? null, JSON.stringify(input.targetQuestions ?? []), stage, input.ask ?? null, input.actionLabel ?? null, input.actionUrl ?? null, input.namedBefore ?? null, by],
+    "INSERT INTO seo_moves (id, site_id, kind, title, why, evidence, target_questions, stage, ask, action_label, action_url, named_before, locale, owner, lane, target_domain, added_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    [moveId, sid, kind, input.title.trim().slice(0, 300), input.why ?? null, input.evidence ?? null, JSON.stringify(input.targetQuestions ?? []), stage, input.ask ?? null, input.actionLabel ?? null, input.actionUrl ?? null, input.namedBefore ?? null, loc, owner, lane, targetDomain, by],
   );
   return { id: moveId };
 }
@@ -160,6 +224,14 @@ export async function updateMove(moveId: string, input: MoveInput) {
   if (input.namedBefore !== undefined) set("named_before", input.namedBefore);
   if (input.namedAfter !== undefined) set("named_after", input.namedAfter);
   if (input.result !== undefined) set("result", input.result);
+  if (input.locale !== undefined) set("locale", locale(input.locale));
+  if (input.owner !== undefined) set("owner", short(input.owner, 128));
+  if (input.lane !== undefined) set("lane", short(input.lane, 64));
+  if (input.targetDomain !== undefined) {
+    const [m] = await queryRows<DbRow>("SELECT site_id, kind FROM seo_moves WHERE id = ?", [moveId]);
+    if (m?.kind === "listing") set("target_domain", (await screenListing(String(m.site_id), input.targetDomain)).domain);
+    else set("target_domain", short(input.targetDomain, 255));
+  }
   if (!sets.length) return;
   sets.push("updated_at = now()");
   await executeQuery(`UPDATE seo_moves SET ${sets.join(", ")} WHERE id = ?`, [...params, moveId]);
@@ -216,9 +288,20 @@ export async function replacePlan(items: { atLabel: string; text: string }[]) {
   }
 }
 
-/** The start card's answers: goal, brand, how they publish. Marks the site as started. */
-export async function startDriving(input: { goalTarget?: number; goalOf?: number; goalDate?: string; brandNames?: string[]; publishVia?: string; goal?: string }, by: string) {
+export const PUBLISH_VIA: PublishVia[] = ["github", "cms", "manual", "kylon_app"];
+
+/**
+ * The start card's answers: goal, brand, how they publish. Marks the site as started.
+ * publishVia "kylon_app" means the site is a Kylon App: publishTarget is its App id, and every
+ * change goes out as a draft of that App that a person publishes.
+ */
+export async function startDriving(input: { goalTarget?: number; goalOf?: number; goalDate?: string; brandNames?: string[]; publishVia?: string; publishTarget?: string; goal?: string }, by: string) {
   const sid = await siteId();
+  if (input.publishVia != null && !PUBLISH_VIA.includes(input.publishVia as PublishVia))
+    throw new DriveError(400, `publishVia must be one of ${PUBLISH_VIA.join(", ")}.`);
+  if (input.publishVia === "kylon_app" && !input.publishTarget?.trim())
+    throw new DriveError(400, "Publishing through a Kylon App needs the App id (publishTarget).");
+  if (input.publishTarget != null) await executeQuery("UPDATE seo_sites SET publish_target = ?, updated_at = now() WHERE id = ?", [input.publishTarget.trim().slice(0, 255) || null, sid]);
   await executeQuery(
     `UPDATE seo_sites SET
        goal_target = COALESCE(?::int, goal_target), goal_of = COALESCE(?::int, goal_of), goal_date = COALESCE(?::date, goal_date),

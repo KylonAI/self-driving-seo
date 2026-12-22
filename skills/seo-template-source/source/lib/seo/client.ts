@@ -32,7 +32,7 @@ export function useImportScan() {
 export function useUpdateStrategy() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (input: { goal?: string; positioning?: string; brandNames?: string[]; runCapUsd?: number }) =>
+    mutationFn: async (input: { goal?: string; positioning?: string; brandNames?: string[]; runCapUsd?: number; market?: string; locales?: string[]; maxWaiting?: number; category?: string }) =>
       readJson<{ ok: true }>(await fetch("/api/strategy", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(input) })),
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.seo() }),
   });
@@ -50,4 +50,6 @@ function usePost<TVars>(path: (v: TVars) => string, payload?: (v: TVars) => unkn
 export const useDecide = () =>
   usePost<{ moveId: string; decision: "approved" | "not_now" }>((v) => `/api/moves/${v.moveId}/decide`, (v) => ({ decision: v.decision }));
 export const useUndo = () => usePost<{ activityId: string }>((v) => `/api/activity/${v.activityId}/undo`);
+export const useSetRelation = () =>
+  usePost<{ name: string; domain: string | null; relation: "rival" | "source" | "unknown" }>(() => "/api/competitors", (v) => ({ name: v.name, domain: v.domain ?? undefined, relation: v.relation }));
 export const useDropRule = () => usePost<{ ruleId: string }>((v) => `/api/rules/${v.ruleId}/drop`);

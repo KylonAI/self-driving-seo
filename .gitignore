@@ -4,3 +4,8 @@ __pycache__/
 *.env
 .env.*
 *.local.json
+node_modules/
+.next/
+generated/
+*.tsbuildinfo
+next-env.d.ts
