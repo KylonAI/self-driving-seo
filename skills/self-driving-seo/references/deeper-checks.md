@@ -20,7 +20,7 @@ What to reserve for each question, from prices checked in December 2026 (look at
 | Google AI Mode | `cloro.google.serp.ai_mode` | $0.002 |
 | Claude | `dataforseo.ai-optimization-claude-llm-responses-live` | $0.10 |
 
-Real charges often come in above the catalog price, so reserve these amounts, not the catalog's. Claude's call searches the web by itself, so don't add a separate search call. Its body is `[{"user_prompt": "<question>", "model_name": "claude-sonnet-5-5", "web_search": true, "max_output_tokens": 2048}]`; `user_prompt` takes at most 500 characters. The answer's `markdown` is the text of every section in the result's `items`, joined in order; its `sources` are the links in those sections' `annotations`.
+Real charges often come in above the catalog price, so reserve these amounts, not the catalog's. Claude's call searches the web by itself, so don't add a separate search call. Its body is `[{"user_prompt": "<question>", "model_name": "claude-sonnet-5-5", "web_search": true, "max_output_tokens": 2048}]`; `user_prompt` takes at most 500 characters. The answer's `markdown` is the text of the sections in the result's `items` of type `message`, joined in order. Leave out `reasoning` items and opening lines that only say it will search. Its `sources` are the links in those sections' `annotations`.
 
 Reserve in this order, so the goal's numbers come first: tracked questions, your own site's AI Overviews, competitors' AI Overviews.
 
