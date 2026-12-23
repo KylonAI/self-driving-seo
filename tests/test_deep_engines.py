@@ -114,6 +114,22 @@ class AiOverviewsTest(unittest.TestCase):
         self.assertEqual([f[2] for f in out["body"][0]["filters"] if f != "and"], ["%polène%", "%polene%"])
         self.assertEqual(out["estimateUsd"], 0.048)
 
+    def test_about_keeps_only_searches_holding_one_of_the_phrases(self):
+        body = ai_overviews.request("rival.com", ["Rival"], 300, ["Team Chat", "ai agent", "ai agents"])["body"][0]
+        self.assertEqual(body["filters"], [["keyword_data.keyword", "not_like", "%rival%"], "and",
+                                           [["keyword_data.keyword", "like", "%team chat%"], "or", ["keyword_data.keyword", "like", "%ai agent%"]]])
+        one = ai_overviews.request("rival.com", ["Rival"], 300, ["team chat"])["body"][0]["filters"]
+        self.assertEqual(one[2], ["keyword_data.keyword", "like", "%team chat%"])
+        self.assertEqual(ai_overviews.about_of(body["filters"]), ["team chat", "ai agent"])
+        self.assertEqual((ai_overviews.about_of(one), ai_overviews.about_of(one[:1]), ai_overviews.about_of(None)), (["team chat"], [], []))
+
+    def test_about_never_drops_a_phrase_to_fit_the_filter_limit(self):
+        with self.assertRaises(ValueError):
+            ai_overviews.request("rival.com", ["Rival"], 300, [f"phrase {c}" for c in "abcdefgh"])
+        with self.assertRaises(ValueError):
+            ai_overviews.request("rival.com", ["Rival"], 300, ["%"])
+        self.assertEqual(ai_overviews.main(["request", "--domain", "rival.com", "--about", "%"]), 2)
+
     def test_brand_defaults_to_the_domain_and_drops_covered_terms(self):
         self.assertEqual(ai_overviews.brand_terms("acme-shop.com", None), ["acme"])
         self.assertEqual(ai_overviews.brand_terms("x.com", ["Acme", "Acme Inc", "acme.com"]), ["acme"])

@@ -32,6 +32,10 @@ Use this skill to stand up a human-in-the-loop SEO system for a website using Go
    - Weekly four-track scoreboard (`automations/weekly-four-track-scoreboard.md`)
    Confirm the publishing workflow (Git PR, CMS draft, Kylon App draft, or preview deploy) and keep every live change behind human Publish approval.
 
+## Page moves: look for the page first
+
+Before proposing a page, search the site's sitemap for one on the same topic. If there is one, propose improving it and name its URL in the move: two pages on one topic compete with each other. Propose a new page only when none fits.
+
 ## Listings: never pitch a competitor
 
 A listing move asks a site to include the brand. Before proposing one, read the target's homepage. If it sells what the site sells, it is a rival: mark it (`POST /api/competitors { relation: "rival" }`) and move on. Never pitch platforms (YouTube, LinkedIn, X, TikTok) as listings; a creator video or a post is an `other` move. The App refuses both, and only a site a person marked as a listing source may skip the proposal.

@@ -76,7 +76,7 @@ export async function settleCost(costId: string, input: { actualUsd?: number }) 
 
 // ------------------------------------------------- AI Overview citations
 
-interface PullInput { domain?: string; total?: number; rows?: { keyword?: string; volume?: number | null; url?: string; title?: string | null; passage?: string | null; position?: number | null; seenAt?: string | null }[] }
+interface PullInput { domain?: string; total?: number; about?: string[]; rows?: { keyword?: string; volume?: number | null; url?: string; title?: string | null; passage?: string | null; position?: number | null; seenAt?: string | null }[] }
 
 /** One weekly pull for the site and up to three competitors. Rows are kept for the newest pull only; totals stay for the trend. */
 export async function saveAioPull(input: { domains?: PullInput[] }) {
@@ -97,16 +97,17 @@ export async function saveAioPull(input: { domains?: PullInput[] }) {
       return [{ id: id(), keyword, volume: int(r.volume), url, title: str(r.title, 500), passage: str(r.passage, 1000), position: int(r.position), seen_at: seen }];
     });
     if (total > 0 && !rows.length) throw new DriveError(400, `${d.domain}: total is ${total} but no usable rows were sent.`);
-    return { pullId: id(), domain: d.domain, total, rows };
+    const about = [...new Set((Array.isArray(d.about) ? d.about : []).flatMap((a) => str(a, 80) ?? []))].sort().slice(0, 8);
+    return { pullId: id(), domain: d.domain, total, about, rows };
   });
   // One statement, so a failure can't leave half a pull behind.
   const batch = id();
   await executeQuery(
-    `WITH d AS (SELECT * FROM jsonb_to_recordset(?::jsonb) AS x("pullId" text, domain text, total int, rows jsonb)),
+    `WITH d AS (SELECT * FROM jsonb_to_recordset(?::jsonb) AS x("pullId" text, domain text, total int, about jsonb, rows jsonb)),
      old AS (DELETE FROM seo_aio_citations WHERE pull_id IN (SELECT id FROM seo_aio_pulls WHERE site_id = ?::text)),
      p AS (
-       INSERT INTO seo_aio_pulls (id, site_id, batch_id, domain, own, total, pulled)
-       SELECT "pullId", ?::text, ?::text, domain, domain = ?::text, total, jsonb_array_length(rows) FROM d RETURNING id
+       INSERT INTO seo_aio_pulls (id, site_id, batch_id, domain, own, total, about, pulled)
+       SELECT "pullId", ?::text, ?::text, domain, domain = ?::text, total, about, jsonb_array_length(rows) FROM d RETURNING id
      )
      INSERT INTO seo_aio_citations (id, pull_id, domain, keyword, volume, url, title, passage, position, seen_at)
      SELECT r.id, d."pullId", d.domain, r.keyword, r.volume, r.url, r.title, r.passage, r.position, r.seen_at
@@ -178,8 +179,8 @@ export async function loadAio(limit = 100): Promise<SeoAio | null> {
   return {
     pulledAt: iso(latest[0].created_at) ?? "",
     domains: latest.map((p) => {
-      const before = pulls.find((x) => x.domain === p.domain && x.batch_id !== p.batch_id);
-      return { domain: String(p.domain), own: Boolean(p.own), total: Number(p.total), pulled: Number(p.pulled), previousTotal: before ? Number(before.total) : null };
+      const before = pulls.find((x) => x.domain === p.domain && x.batch_id !== p.batch_id && JSON.stringify(x.about) === JSON.stringify(p.about));
+      return { domain: String(p.domain), own: Boolean(p.own), total: Number(p.total), pulled: Number(p.pulled), about: (p.about as string[]) ?? [], previousTotal: before ? Number(before.total) : null };
     }),
     ...summarize(citations, String(latest.find((p) => p.own)?.domain ?? ""), Math.min(Math.max(Math.trunc(limit) || 100, 1), 100)),
   };
