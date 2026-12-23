@@ -211,7 +211,7 @@ export async function importScan(scanId: string): Promise<{ siteId: string; runI
     if (known) await executeQuery("UPDATE seo_competitors SET cited_in = ?, updated_at = now() WHERE id = ?", [n, String(known.id)]);
     else
       await executeQuery(
-        "INSERT INTO seo_competitors (id, site_id, name, domain, cited_in, relation, relation_by, added_by) VALUES (?, ?, ?, ?, ?, ?, ?, 'audit')",
+        "INSERT INTO seo_competitors (id, site_id, name, domain, cited_in, relation, relation_by, added_by) VALUES (?, ?, ?, ?, ?, ?, ?, 'audit') ON CONFLICT DO NOTHING",
         [id(), siteId, d, d, n, relation, relation === "rival" ? "audit" : null],
       );
   }
@@ -330,22 +330,28 @@ async function findCompetitor(siteId: string, domain: string | null, name: strin
 export async function upsertCompetitor(input: { name?: string; domain?: string; relation?: string }, by: Who) {
   const [site] = await queryRows<DbRow>("SELECT id FROM seo_sites ORDER BY created_at LIMIT 1");
   if (!site) throw new ImportError(404, "Import an audit first.");
-  const domain = input.domain ? cleanDomain(input.domain) : null;
-  const name = String(input.name ?? domain ?? "").trim().slice(0, 255);
+  const given = (input.domain && cleanDomain(input.domain)) || null;
+  const name = String(input.name ?? given ?? "").trim().slice(0, 255);
+  // A name typed as a domain ("acme.com") is one, so a later "Acme, acme.com" finds this row.
+  const domain = given ?? (HOST.test(name) && cleanDomain(name) === name ? name : null);
   if (!name) throw new ImportError(400, "Send a name or a domain.");
   const relation = (["rival", "source", "unknown"] as const).find((r) => r === input.relation);
   if (input.relation !== undefined && !relation) throw new ImportError(400, "relation must be rival, source or unknown.");
   if (relation === "source" && domain && isPlatform(domain)) throw new ImportError(422, listingBlocker({ domain }) ?? "Not a listing site.");
   if (by !== "you" && (relation === "source" || relation === "unknown"))
     throw new ImportError(403, "An agent can only mark a site as a competitor. A person marks listing sources.");
-  const existing = await findCompetitor(String(site.id), domain ?? (name.includes(".") ? cleanDomain(name) : null), name);
+  const find = () => findCompetitor(String(site.id), domain ?? ((name.includes(".") && cleanDomain(name)) || null), name);
+  let existing = await find();
   if (!existing) {
     const rowId = id();
-    await executeQuery(
-      "INSERT INTO seo_competitors (id, site_id, name, domain, cited_in, relation, relation_by, added_by) VALUES (?, ?, ?, ?, 0, ?, ?, ?)",
+    const added = await queryRows<DbRow>(
+      "INSERT INTO seo_competitors (id, site_id, name, domain, cited_in, relation, relation_by, added_by) VALUES (?, ?, ?, ?, 0, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id",
       [rowId, String(site.id), name, domain, relation ?? "unknown", relation ? by : null, by],
     );
-    return { id: rowId, relation: relation ?? "unknown" };
+    if (added.length) return { id: rowId, relation: relation ?? "unknown" };
+    // Someone added the same site at the same moment: change that row instead.
+    existing = await find();
+    if (!existing) throw new ImportError(409, "That competitor just changed. Try again.");
   }
   // An agent never re-points a site, and never changes what a person said a site is.
   const newDomain = by === "you" && domain ? domain : ((existing.domain as string) ?? null);
