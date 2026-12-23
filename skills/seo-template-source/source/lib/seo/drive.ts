@@ -321,25 +321,28 @@ export const PUBLISH_VIA: PublishVia[] = ["github", "cms", "manual", "kylon_app"
  * publishVia "kylon_app" means the site is a Kylon App: publishTarget is its App id, and every
  * change goes out as a draft of that App that a person publishes.
  */
-export async function startDriving(input: { goalTarget?: number; goalOf?: number; goalDate?: string; brandNames?: string[]; publishVia?: string; publishTarget?: string; goal?: string }, by: string) {
+export async function startDriving(input: { goalTarget?: number; goalOf?: number; goalDate?: string; brandNames?: string[]; publishVia?: string; publishTarget?: string; goal?: string }, caller: string, by: Who) {
   const sid = await siteId();
   if (input.publishVia != null && !PUBLISH_VIA.includes(input.publishVia as PublishVia))
     throw new DriveError(400, `publishVia must be one of ${PUBLISH_VIA.join(", ")}.`);
   if (input.publishVia === "kylon_app" && !input.publishTarget?.trim())
     throw new DriveError(400, "Publishing through a Kylon App needs the App id (publishTarget).");
+  const brands = input.brandNames ? JSON.stringify(input.brandNames.slice(0, 10)) : null;
   if (input.publishTarget != null) await executeQuery("UPDATE seo_sites SET publish_target = ?, updated_at = now() WHERE id = ?", [input.publishTarget.trim().slice(0, 255) || null, sid]);
   await executeQuery(
     `UPDATE seo_sites SET
        goal_target = COALESCE(?::int, goal_target), goal_of = COALESCE(?::int, goal_of), goal_date = COALESCE(?::date, goal_date),
-       goal = COALESCE(?::text, goal), goal_by = CASE WHEN ?::text IS NULL THEN goal_by ELSE 'you' END,
-       brand_names = COALESCE(?::jsonb, brand_names), publish_via = COALESCE(?::text, publish_via),
+       goal = COALESCE(?::text, goal), goal_by = CASE WHEN ?::text IS NULL THEN goal_by ELSE ?::text END,
+       brand_by = CASE WHEN ?::jsonb IS NULL THEN brand_by ELSE ?::text END, brand_names = COALESCE(?::jsonb, brand_names), publish_via = COALESCE(?::text, publish_via),
        started_at = COALESCE(started_at, now()), updated_at = now()
      WHERE id = ?::text`,
     [
       input.goalTarget ?? null, input.goalOf ?? null, input.goalDate ?? null,
-      input.goal ?? null, input.goal ?? null,
-      input.brandNames ? JSON.stringify(input.brandNames.slice(0, 10)) : null, input.publishVia ?? null, sid,
+      input.goal ?? null, input.goal ?? null, by,
+      brands, by, brands, input.publishVia ?? null, sid,
     ],
   );
-  await executeQuery("INSERT INTO seo_decisions (id, site_id, kind, decision, decided_by) VALUES (?, ?, 'start', 'approved', ?)", [id(), sid, by]);
+  // Only a person's start counts as a decision; an agent's is something done by itself.
+  if (by === "you") await executeQuery("INSERT INTO seo_decisions (id, site_id, kind, decision, decided_by) VALUES (?, ?, 'start', 'approved', ?)", [id(), sid, caller]);
+  else await logActivity({ kind: "start", text: "Filled in the start card and started", detail: "A person can change the goal, brand names and publishing on the Strategy page." });
 }

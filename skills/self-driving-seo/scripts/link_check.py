@@ -265,7 +265,7 @@ class Check:
         complete = finished and len(unread) <= max(1, len(self.seen) // 20)
         orphans = [u for u, (s, _) in self.seen.items() if s == 200 and same_page(u) not in linked and same_page(u) != same_page(self.home)]
         if not complete:
-            notes.append("Pages without links to them were not looked for, because not every page was read")
+            notes.append("Pages without links to them were not looked for")
         elif home_links == 0 or (len(orphans) > 10 and len(orphans) * 2 > self.pages):
             notes.append("The site adds its links with JavaScript, so pages without links to them could not be told apart")
             orphans = []

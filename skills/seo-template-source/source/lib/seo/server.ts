@@ -207,11 +207,13 @@ export async function importScan(scanId: string): Promise<{ siteId: string; runI
   const answerTexts = aiAnswers.map((a) => a.markdown ?? "");
   for (const [d, n] of [...cited].sort((x, y) => y[1] - x[1]).slice(0, 6)) {
     const relation: Relation = !isPlatform(d) && !isListingHost(d) && isRecommendedProduct(d, answerTexts) ? "rival" : "unknown";
-    await executeQuery(
-      `INSERT INTO seo_competitors (id, site_id, name, domain, cited_in, relation, relation_by, added_by) VALUES (?, ?, ?, ?, ?, ?, ?, 'audit')
-       ON CONFLICT (site_id, name) DO UPDATE SET cited_in = EXCLUDED.cited_in, updated_at = now()`,
-      [id(), siteId, d, d, n, relation, relation === "rival" ? "audit" : null],
-    );
+    const known = await findCompetitor(siteId, d, d);
+    if (known) await executeQuery("UPDATE seo_competitors SET cited_in = ?, updated_at = now() WHERE id = ?", [n, String(known.id)]);
+    else
+      await executeQuery(
+        "INSERT INTO seo_competitors (id, site_id, name, domain, cited_in, relation, relation_by, added_by) VALUES (?, ?, ?, ?, ?, ?, ?, 'audit')",
+        [id(), siteId, d, d, n, relation, relation === "rival" ? "audit" : null],
+      );
   }
 
   const findings = stages.siteResult?.topFindings ?? [];
@@ -245,16 +247,16 @@ export class ImportError extends Error {
   }
 }
 
-/** Edits from the Strategy page. Every value written here is marked as set by you. */
+/** Edits from the Strategy page or an agent. Every value written here is marked as set by whoever sent it. */
 export async function updateStrategy(input: {
   goal?: string; positioning?: string; brandNames?: string[]; runCapUsd?: number;
   market?: string; locales?: string[]; maxWaiting?: number; category?: string;
-}) {
+}, by: Who) {
   const [site] = await queryRows<DbRow>("SELECT id FROM seo_sites ORDER BY created_at LIMIT 1");
   if (!site) throw new ImportError(404, "Import an audit first.");
-  if (input.goal !== undefined) await executeQuery("UPDATE seo_sites SET goal = ?, goal_by = 'you', updated_at = now() WHERE id = ?", [input.goal.slice(0, 2000), String(site.id)]);
-  if (input.positioning !== undefined) await executeQuery("UPDATE seo_sites SET positioning = ?, positioning_by = 'you', updated_at = now() WHERE id = ?", [input.positioning.slice(0, 2000), String(site.id)]);
-  if (input.brandNames) await executeQuery("UPDATE seo_sites SET brand_names = ?, brand_by = 'you', updated_at = now() WHERE id = ?", [JSON.stringify(input.brandNames.slice(0, 10)), String(site.id)]);
+  if (input.goal !== undefined) await executeQuery("UPDATE seo_sites SET goal = ?, goal_by = ?, updated_at = now() WHERE id = ?", [input.goal.slice(0, 2000), by, String(site.id)]);
+  if (input.positioning !== undefined) await executeQuery("UPDATE seo_sites SET positioning = ?, positioning_by = ?, updated_at = now() WHERE id = ?", [input.positioning.slice(0, 2000), by, String(site.id)]);
+  if (input.brandNames) await executeQuery("UPDATE seo_sites SET brand_names = ?, brand_by = ?, updated_at = now() WHERE id = ?", [JSON.stringify(input.brandNames.slice(0, 10)), by, String(site.id)]);
   if (input.runCapUsd !== undefined) {
     if (!Number.isFinite(input.runCapUsd) || input.runCapUsd < 0 || input.runCapUsd > 100) throw new ImportError(400, "The cap must be between $0 and $100.");
     await executeQuery("UPDATE seo_sites SET run_cap_usd = ?, updated_at = now() WHERE id = ?", [input.runCapUsd, String(site.id)]);
@@ -311,6 +313,15 @@ export async function setTracked(ids: string[], tracked: boolean) {
   return { updated: rows.length };
 }
 
+/** The row for a site: the one with this domain, else the one with this name. The audit names a site by its domain, people by its brand. */
+async function findCompetitor(siteId: string, domain: string | null, name: string): Promise<DbRow | undefined> {
+  const [row] = await queryRows<DbRow>(
+    "SELECT * FROM seo_competitors WHERE site_id = ? AND (domain = ?::text OR name = ?::text) ORDER BY (domain = ?::text) DESC NULLS LAST LIMIT 1",
+    [siteId, domain, name, domain],
+  );
+  return row;
+}
+
 /**
  * Adds a competitor or a listing source, or changes what an existing one is.
  * "rival" sells what you sell: never pitched for a listing. "source" is a list, review site,
@@ -327,7 +338,7 @@ export async function upsertCompetitor(input: { name?: string; domain?: string; 
   if (relation === "source" && domain && isPlatform(domain)) throw new ImportError(422, listingBlocker({ domain }) ?? "Not a listing site.");
   if (by !== "you" && (relation === "source" || relation === "unknown"))
     throw new ImportError(403, "An agent can only mark a site as a competitor. A person marks listing sources.");
-  const [existing] = await queryRows<DbRow>("SELECT * FROM seo_competitors WHERE site_id = ? AND name = ?", [String(site.id), name]);
+  const existing = await findCompetitor(String(site.id), domain ?? (name.includes(".") ? cleanDomain(name) : null), name);
   if (!existing) {
     const rowId = id();
     await executeQuery(
@@ -340,8 +351,11 @@ export async function upsertCompetitor(input: { name?: string; domain?: string; 
   const newDomain = by === "you" && domain ? domain : ((existing.domain as string) ?? null);
   const personSet = existing.relation_by === "you";
   const newRelation = relation && (by === "you" || !personSet) ? relation : String(existing.relation);
-  await executeQuery("UPDATE seo_competitors SET domain = ?, relation = ?, relation_by = ?, updated_at = now() WHERE id = ?", [
-    newDomain, newRelation, newRelation !== existing.relation ? by : ((existing.relation_by as string) ?? null), String(existing.id),
+  // A row the audit named by its domain takes the brand name, unless another row has it.
+  const [taken] = await queryRows<DbRow>("SELECT id FROM seo_competitors WHERE site_id = ? AND name = ? AND id <> ?", [String(site.id), name, String(existing.id)]);
+  const newName = !taken && existing.name === existing.domain ? name : String(existing.name);
+  await executeQuery("UPDATE seo_competitors SET name = ?, domain = ?, relation = ?, relation_by = ?, updated_at = now() WHERE id = ?", [
+    newName, newDomain, newRelation, newRelation !== existing.relation ? by : ((existing.relation_by as string) ?? null), String(existing.id),
   ]);
   return { id: String(existing.id), relation: newRelation };
 }
@@ -417,7 +431,7 @@ async function seedDrive(x: {
   if (q) {
     if (await trySeed({
       kind: "page",
-      title: `Publish a page that answers "${q}"`,
+      title: `Write or improve a page that answers "${q}"`,
       why: `No app names ${x.brand} for this question today.`,
       evidence: `Not named by ${engines.map((e) => ENGINE_NAMES[e] ?? e).join(", ")} in your audit.`,
       targetQuestions: [q],

@@ -56,8 +56,8 @@ function Pulled({ aio }: { aio: SeoAio }) {
             {aio.domains.map((d) => {
               const change = d.previousTotal == null ? null : d.total - d.previousTotal;
               return (
-                <tr key={d.domain} className="border-b border-zinc-100 last:border-0">
-                  <td className={`py-2 ${d.own ? "font-medium" : ""}`}>{d.domain}{d.own && " (you)"}</td>
+                <tr key={d.domain} className="border-b border-zinc-100 align-top last:border-0">
+                  <td className={`py-2 ${d.own ? "font-medium" : ""}`}>{d.domain}{d.own && " (you)"}{d.about.length > 0 && <span className="block text-zinc-500">Only searches about {d.about.join(", ")}</span>}</td>
                   <td className="py-2 text-right tabular-nums">{n(d.total)}</td>
                   <td className="py-2 text-right tabular-nums text-zinc-500">{change == null ? "First check" : change === 0 ? "No change" : `${change > 0 ? "+" : "−"}${n(Math.abs(change))}`}</td>
                 </tr>

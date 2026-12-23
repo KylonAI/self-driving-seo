@@ -59,7 +59,8 @@ export interface SeoReport { id: string; weekOf: string; verdict: string; moves:
 
 export interface SeoAio {
   pulledAt: string;
-  domains: { domain: string; own: boolean; total: number; pulled: number; previousTotal: number | null }[];
+  /** about: the phrases a site's searches were limited to; empty means all of them. previousTotal: only when the last check had the same ones. */
+  domains: { domain: string; own: boolean; total: number; pulled: number; about: string[]; previousTotal: number | null }[];
   seenFrom: string | null;
   seenTo: string | null;
   /** Searches that cite a competitor and not the site, most searched first, cut to the limit asked for. */
