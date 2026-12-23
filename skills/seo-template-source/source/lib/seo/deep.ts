@@ -179,7 +179,9 @@ export async function loadAio(limit = 100): Promise<SeoAio | null> {
   return {
     pulledAt: iso(latest[0].created_at) ?? "",
     domains: latest.map((p) => {
-      const before = pulls.find((x) => x.domain === p.domain && x.batch_id !== p.batch_id && JSON.stringify(x.about) === JSON.stringify(p.about));
+      // Only the check just before this one, and only when it looked at the same phrases.
+      const last = pulls.find((x) => x.domain === p.domain && x.batch_id !== p.batch_id);
+      const before = last && JSON.stringify(last.about) === JSON.stringify(p.about) ? last : null;
       return { domain: String(p.domain), own: Boolean(p.own), total: Number(p.total), pulled: Number(p.pulled), about: (p.about as string[]) ?? [], previousTotal: before ? Number(before.total) : null };
     }),
     ...summarize(citations, String(latest.find((p) => p.own)?.domain ?? ""), Math.min(Math.max(Math.trunc(limit) || 100, 1), 100)),
