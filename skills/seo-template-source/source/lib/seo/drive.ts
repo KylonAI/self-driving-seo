@@ -2,6 +2,7 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { executeQuery, queryRows, type DbRow } from "@/lib/db";
+import { checkNewQuestions } from "./questions";
 import { cleanDomain, listingBlocker, type Relation } from "./screen";
 import { agentMayMove } from "./stages";
 import type { MoveKind, MoveStage, PublishVia, RuleProgress, SeoDrive, SeoMove, Who } from "./types";
@@ -175,14 +176,22 @@ async function checkWaiting(site: DbRow, owner: string | null, except: string | 
 }
 
 const STAGES: MoveStage[] = ["proposed", "drafting", "your_turn", "live", "measured", "dropped"];
-const KINDS: MoveKind[] = ["page", "listing", "fix", "other"];
+const KINDS: MoveKind[] = ["page", "listing", "fix", "question", "other"];
+
+function newQuestions(input: unknown): string[] {
+  const checked = checkNewQuestions(input);
+  if ("error" in checked) throw new DriveError(400, checked.error);
+  return checked.questions;
+}
 
 export async function createMove(input: MoveInput, by: Who = "agent") {
   const site = await theSite();
   const sid = String(site.id);
   if (!input.title?.trim()) throw new DriveError(400, "A move needs a title.");
   const kind = KINDS.includes(input.kind as MoveKind) ? input.kind! : "other";
-  const stage = STAGES.includes(input.stage as MoveStage) ? input.stage! : "proposed";
+  // New questions always start as a proposal: only a decision adds them (see decide).
+  const stage = kind !== "question" && STAGES.includes(input.stage as MoveStage) ? input.stage! : "proposed";
+  const targetQuestions = kind === "question" ? newQuestions(input.targetQuestions) : (input.targetQuestions ?? []);
   const owner = short(input.owner, 128);
   const lane = short(input.lane, 64);
   const loc = locale(input.locale);
@@ -199,7 +208,7 @@ export async function createMove(input: MoveInput, by: Who = "agent") {
   const moveId = id();
   await executeQuery(
     "INSERT INTO seo_moves (id, site_id, kind, title, why, evidence, target_questions, stage, ask, action_label, action_url, named_before, locale, owner, lane, target_domain, added_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    [moveId, sid, kind, input.title.trim().slice(0, 300), input.why ?? null, input.evidence ?? null, JSON.stringify(input.targetQuestions ?? []), stage, input.ask ?? null, input.actionLabel ?? null, input.actionUrl ?? null, input.namedBefore ?? null, loc, owner, lane, targetDomain, by],
+    [moveId, sid, kind, input.title.trim().slice(0, 300), input.why ?? null, input.evidence ?? null, JSON.stringify(targetQuestions), stage, input.ask ?? null, input.actionLabel ?? null, input.actionUrl ?? null, input.namedBefore ?? null, loc, owner, lane, targetDomain, by],
   );
   return { id: moveId };
 }
@@ -207,13 +216,19 @@ export async function createMove(input: MoveInput, by: Who = "agent") {
 /**
  * Moves a move along. An agent can't take a move out of proposed (only drop it): that is a
  * person's decision. Re-proposing a move or giving a waiting move to another owner counts
- * against the waiting limit.
+ * against the waiting limit. `decided` is set only by decide(): a question move goes live no other way.
  */
-export async function updateMove(moveId: string, input: MoveInput, by: Who = "agent") {
+export async function updateMove(moveId: string, input: MoveInput, by: Who = "agent", decided = false) {
   const [m] = await queryRows<DbRow>("SELECT * FROM seo_moves WHERE id = ?", [moveId]);
   if (!m) throw new DriveError(404, "No such move.");
   const from = String(m.stage) as MoveStage;
   const to = input.stage ?? from;
+  if (m.kind === "question") {
+    // The person approves the wording they see, and only their decision adds the questions.
+    if (input.targetQuestions !== undefined) throw new DriveError(409, "The wording can't change once proposed. Drop this move and propose a new one.");
+    const allowed = decided || to === from || to === "dropped" || (from === "live" && to === "measured");
+    if (!allowed) throw new DriveError(409, "A question move goes live only when a person approves it, then to measured.");
+  }
   if (by === "agent" && !agentMayMove(from, to))
     throw new DriveError(409, from === "proposed"
       ? "This move waits for a person's decision. Only they can start it."
@@ -259,6 +274,8 @@ export async function updateMove(moveId: string, input: MoveInput, by: Who = "ag
 /**
  * A person's decision on a move. "Approve" on a proposed move starts it (drafting);
  * on a your-turn move it means they published or sent it (live). "Not now" drops it.
+ * Approving a question move tracks exactly its questions; there is nothing to draft, so
+ * it goes straight to live and the next Monday check measures it.
  * Three same approvals in a row on a learnable kind become a rule.
  */
 export async function decide(moveId: string, decision: "approved" | "not_now", by: string) {
@@ -267,9 +284,23 @@ export async function decide(moveId: string, decision: "approved" | "not_now", b
   const stage = String(m.stage) as MoveStage;
   if (stage !== "proposed" && stage !== "your_turn") throw new DriveError(409, "This move isn't waiting for a decision.");
   const kind = `${stage === "proposed" ? "propose" : "publish"}:${m.kind}`;
+  const addsQuestions = m.kind === "question" && decision === "approved";
+  if (addsQuestions) {
+    for (const q of newQuestions(arr(m.target_questions))) {
+      // The same question in other capitals would only be asked twice, so turn the existing one on.
+      await executeQuery("UPDATE seo_questions SET tracked = TRUE, updated_at = now() WHERE site_id = ? AND lower(text) = lower(?)", [String(m.site_id), q]);
+      await executeQuery(
+        `INSERT INTO seo_questions (id, site_id, text, kind, locale, added_by)
+         SELECT ?::text, ?::text, ?::text, 'buyer', ?::text, 'agent'
+         WHERE NOT EXISTS (SELECT 1 FROM seo_questions WHERE site_id = ?::text AND lower(text) = lower(?::text))
+         ON CONFLICT (site_id, text) DO NOTHING`,
+        [id(), String(m.site_id), q, String(m.locale ?? "en"), String(m.site_id), q],
+      );
+    }
+  }
   await executeQuery("INSERT INTO seo_decisions (id, site_id, move_id, kind, decision, decided_by) VALUES (?, ?, ?, ?, ?, ?)", [id(), String(m.site_id), moveId, kind, decision, by]);
   if (decision === "not_now") await updateMove(moveId, { stage: "dropped" }, "you");
-  else await updateMove(moveId, { stage: stage === "proposed" ? "drafting" : "live" }, "you");
+  else await updateMove(moveId, { stage: stage === "proposed" && !addsQuestions ? "drafting" : "live" }, "you", true);
   if (decision === "approved" && LEARNABLE[kind]) {
     const recent = await queryRows<DbRow>("SELECT kind, decision FROM seo_decisions WHERE site_id = ? ORDER BY created_at DESC LIMIT 200", [String(m.site_id)]);
     if (streak(recent, kind) >= 3) {

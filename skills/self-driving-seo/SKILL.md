@@ -44,6 +44,9 @@ A listing move asks a site to include the brand. Before proposing one, read the 
 
 When `drive.goal.publishVia` is `kylon_app`, the site is a Kylon App (`drive.goal.publishTarget` is its id). Keep one rolling draft a day: check out the App, make the change, run its validation, push a draft, and put the draft link in the move's `actionUrl` with stage `your_turn`. A person clicks Publish. Follow that App's own release rules (owners, languages, launch checks) on top of these.
 
-See `references/four-tracks.md` for exact classification criteria and safe auto-fix lanes.
+## References
 
-See `references/deeper-checks.md` for the Monday check of Google AI Overview citations and links, and for the cost cap. Read it before any paid call an Automation makes.
+- `references/four-tracks.md`: exact classification criteria and safe auto-fix lanes.
+- `references/search-news.md`: the weekly check of official Google and Bing search news. Read it for every Monday plan.
+- `references/customer-call-questions.md`: buyer questions from the person's own customer calls. Optional; read it only when they ask.
+- `references/deeper-checks.md`: the Monday check of Google AI Overview citations and links, and the cost cap. Read it before any paid call an Automation makes.

@@ -8,4 +8,6 @@ This App starts empty. An Agent in the Room follows the `install-seo` skill (in 
 
 The Monday check also reads which Google AI Overviews cite the site and up to three competitors, and checks the site's links. Every paid call is reserved against a cost cap per run ($2.00 at first; a person changes it on the Strategy page).
 
+Later, if the person asks for questions from their customer calls, propose them as a move of kind `question`. Approving it starts tracking them.
+
 Everything that changes the site or sends an email waits for a person: moves reach them under Your turn.
