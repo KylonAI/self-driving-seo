@@ -23,7 +23,7 @@ For each item: does this site have that kind of page, markup, crawler rule or ma
 
 - **It applies and there is something to do:** propose one move at most, as `POST /api/moves` with `kind: "other"`, so a person always decides. `title` says what to change on which page, `why` says what changed, and `evidence` has the date, the source link and what you found on the site. It counts toward the plan's limits of three new moves and three waiting.
 - **A core or spam update is announced or running:** propose nothing. Name it in the log line below, and don't blame or credit a page change for traffic moves until it has finished.
-- **It applies but three moves are already waiting:** log its title and source link as "waiting for room". At the next plan, look for that line in `GET /api/seo` and propose it before anything new.
+- **It applies but the site's waiting limit is already full (`POST /api/moves` answers 409):** log its title and source link as "waiting for room". At the next plan, look for that line in `GET /api/seo` and propose it before anything new.
 - **Nothing applies:** propose nothing.
 
 Skip anything that already has a move or that you already checked and ruled out.

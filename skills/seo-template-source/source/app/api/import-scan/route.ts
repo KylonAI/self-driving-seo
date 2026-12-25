@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { authenticatedCallerId } from "@/lib/kylon/app-auth";
+import { DriveError } from "@/lib/seo/drive";
 import { ImportError, importScan } from "@/lib/seo/server";
 
 /**
@@ -14,7 +15,7 @@ export async function POST(request: Request) {
   try {
     return NextResponse.json(await importScan(scanId), { status: 201 });
   } catch (error) {
-    if (error instanceof ImportError) return NextResponse.json({ error: error.message }, { status: error.status });
+    if (error instanceof ImportError || error instanceof DriveError) return NextResponse.json({ error: error.message }, { status: error.status });
     throw error;
   }
 }

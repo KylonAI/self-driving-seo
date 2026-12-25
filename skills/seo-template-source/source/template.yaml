@@ -1,10 +1,10 @@
 id: self-driving-seo
 name: Self-driving SEO
-version: 1.1.0
+version: 1.3.0
 category: marketing
 icon: search
 summary: An SEO engine that drives toward a goal you set: named in AI answers and found in search, with moves an agent drafts and you publish.
-description: Self-driving front page (goal and progress, your turn, done by itself, next 24 hours, learned rules), moves from proposed to measured, AI answers from ChatGPT, Gemini, Google AI Mode and Claude shown as they appeared, strategy and weekly reports. Seeds itself from a free kylon.io audit.
+description: Self-driving front page (goal and progress, your turn, done by itself, next 24 hours, learned rules), moves from proposed to measured, AI answers from ChatGPT, Gemini, Google AI Mode and Claude shown as they appeared, Google AI Overview citations against competitors, a weekly link check, a cost cap per run, strategy and weekly reports. Seeds itself from a free kylon.io audit.
 trigger_phrases:
   - set up self-driving SEO
   - install the SEO template

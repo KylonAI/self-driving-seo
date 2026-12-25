@@ -29,6 +29,9 @@ export function DecisionItem({ move }: { move: SeoMove }) {
           {move.targetQuestions.map((q) => <li key={q}>{q}</li>)}
         </ul>
       )}
+      {(move.owner || move.lane || move.locale) && (
+        <div className="mt-1 text-[11px] text-zinc-500">{[move.owner && `For ${move.owner}`, move.lane, move.locale && move.locale.toUpperCase()].filter(Boolean).join(" · ")}</div>
+      )}
       {move.evidence && <div className="mt-1.5 border-l-2 border-zinc-200 pl-2 text-xs text-zinc-600">{move.evidence}</div>}
       {move.kind === "question" && <div className="mt-1 text-xs text-zinc-500">Asked to 4 AI apps every Monday once you approve. Nothing on your site changes.</div>}
       {(move.ask ?? move.why) && <div className="mt-1 text-xs text-zinc-500">{move.ask ?? move.why}</div>}

@@ -20,18 +20,28 @@ Send one `ui send` card in the Room, prefilled from the import. Say they are gue
 
 - **Goal** (text, prefilled): "Be named in N of M buyer answers by <date>" from `site.goal`.
 - **Brand names** (text, prefilled from `site.brandNames`, comma separated).
-- **Competitors to beat** (text): the products the answers recommend most. Read the captured answers; do not list review sites or forums here.
-- **How do you publish changes?** (radio): GitHub pull request (recommended when the site is in a repo you can reach), CMS draft, I'll paste changes myself.
+- **Competitors to beat** (text): the products the answers recommend most. Read the captured answers; do not list review sites or forums here. On Start, mark each one `POST /api/competitors { name, domain, relation: "rival" }` so no listing ever pitches them.
+- **How do you publish changes?** (radio): GitHub pull request (recommended when the site is in a repo you can reach), CMS draft, Kylon App draft (when the site is itself a Kylon App: prefill its App id), I'll paste changes myself.
 - **Search Console** (radio): Connect now, Later.
-- Button **Start self-driving**. Say on the card that it turns on four Automations and that publishing and emails still wait for them.
+- Button **Start self-driving**. Say on the card that it turns on four Automations and that publishing and emails still wait for them. Add that paid data is capped at $2 a run, and that they can change the cap on the Strategy page.
 
 ## 3. On Start
 
-1. `POST /api/start` with `{ goal, goalTarget, goalOf, goalDate, brandNames, publishVia }` from the card.
+1. `POST /api/start` with `{ goal, goalTarget, goalOf, goalDate, brandNames, publishVia, publishTarget }` from the card. For a Kylon App site, `publishVia: "kylon_app"` and `publishTarget` is the site's App id.
 2. Turn on the four Automations the App declares (SEO: Monday check, Monday plan, daily drive, Monday report).
 3. Run the Monday plan once now, so the first moves are drafted today. Skip its search news check this once, so the person isn't kept waiting.
 4. If they chose Search Console now, start that connection with the connections skill.
 5. Reply in one line: the goal, the first move it will draft, and where they see it (the App's Self-driving page). Add one optional line: the tracked questions were worked out from their site, and they can say "add questions from our customer calls" whenever they like. Don't put it on the start card or wait for an answer.
+
+## A team that already does SEO
+
+When a team already runs SEO by hand (its own tracked questions, competitor list, owners per line of work), bring that in instead of starting from the audit alone. Do it before turning on the Automations:
+
+- **Questions**: `POST /api/questions { questions: [{ text, kind, locale }] }`, up to 200 at a time, in the languages they track. Set the site's languages and market with `PATCH /api/strategy { locales, market }`.
+- **Competitors and listing sources**: `POST /api/competitors` with `relation: "rival"` for every product they compete with. Only a person marks `source` (a list, review site, directory or forum), on the Strategy page.
+- **Owners**: put `owner` (a person's name) and `lane` (their own name for the line of work) on every move. The waiting limit (Strategy page, 3 by default) then applies per owner, so nobody gets more asks than they set.
+- **Brand misspellings**: run `scripts/brand_variants.py --weeks <weeks.json> --brand <name> --brand-regex <current>` on their Search Console queries and show the person the suggestions; misspelled brand searches otherwise count as non-brand.
+- **Overlap**: list the Automations they already run for the same checks. Turn the App's ones on only for what nothing else covers, and never turn off someone else's Automation without its owner.
 
 ## Rules
 

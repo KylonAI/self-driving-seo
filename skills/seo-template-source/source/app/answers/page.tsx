@@ -3,10 +3,17 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import AiAnswerScreens, { type CapturedAnswer } from "@/components/ai-answer-screen";
+import { AiOverviews, LostSearches } from "@/components/ai-overviews";
 import { AskForCallQuestions, Page, Pill, WithState } from "@/components/seo-kit";
 
 const ENGINES = ["chatgpt", "gemini", "google_ai_mode", "claude"];
 const NAME: Record<string, string> = { chatgpt: "ChatGPT", gemini: "Gemini", google_ai_mode: "Google AI Mode", claude: "Claude" };
+const VIEWS = [["", "Your questions"], ["overviews", "Google AI Overviews"], ["searches", "Searches behind lost answers"]] as const;
+const SUB: Record<string, string> = {
+  "": "Every tracked question in every app. Open a question to see each answer as it appeared.",
+  overviews: "Which Google searches show an AI Overview that cites you or a competitor.",
+  searches: "What the apps searched the web for before answering without you. Ranking for these searches makes it easier for them to find you.",
+};
 const TONE: Record<string, { label: string; tone: "good" | "mid" | "bad" | "neutral" }> = {
   cited: { label: "Cited", tone: "good" },
   mentioned: { label: "Named, no link", tone: "mid" },
@@ -18,14 +25,23 @@ function Answers() {
   const params = useSearchParams();
   const router = useRouter();
   const open = Number(params.get("q") ?? "-1");
+  const view = VIEWS.some(([v]) => v === params.get("view")) ? params.get("view")! : "";
   return (
     <WithState>
       {(s) => {
         const questions = [...new Set(s.answers.map((a) => a.question))];
-        const waiting = s.questions.filter((q) => !questions.includes(q.text));
+        const waiting = s.questions.filter((q) => q.tracked && !questions.includes(q.text));
         const rows = (q: string) => s.answers.filter((a) => a.question === q) as unknown as CapturedAnswer[];
         return (
-          <Page title="AI answers" sub="Every tracked question in every app. Open a question to see each answer as it appeared.">
+          <Page title="AI answers" sub={SUB[view]}>
+            <div role="tablist" aria-label="AI answers" className="-mb-2 flex gap-1 overflow-x-auto">
+              {VIEWS.map(([v, label]) => (
+                <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => router.replace(v ? `/answers?view=${v}` : "/answers", { scroll: false })} className={`rounded-lg px-3 py-1.5 text-sm whitespace-nowrap ${view === v ? "bg-zinc-900 text-white" : "text-zinc-700 hover:bg-zinc-100"}`}>{label}</button>
+              ))}
+            </div>
+            {view === "overviews" && <AiOverviews />}
+            {view === "searches" && <LostSearches state={s} />}
+            {view === "" && (<>
             <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white">
               <table className="w-full min-w-[720px] text-sm">
                 <thead><tr className="border-b border-zinc-200 text-left text-zinc-500"><th className="p-3 font-medium">Question</th>{ENGINES.map((e) => <th key={e} className="p-3 font-medium">{NAME[e]}</th>)}</tr></thead>
@@ -52,6 +68,7 @@ function Answers() {
                 <AiAnswerScreens answers={rows(questions[open])} brandNames={s.site.brandNames} ownDomain={s.site.domain} standingOf={(a) => TONE[a.status ?? "error"] ?? TONE.error} />
               </section>
             )}
+            </>)}
           </Page>
         );
       }}
