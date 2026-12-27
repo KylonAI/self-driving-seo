@@ -58,7 +58,7 @@ Related open-source modules from Kylon:
 
 ### Option 1: Install as a Skill in Kylon, Claude Code, or Codex
 
-1. Copy `skills/self-driving-seo` into your agent skills folder (or install it in a Kylon workspace via [app.kylon.io/launch/seo-geo-audit](https://app.kylon.io/launch/seo-geo-audit) or from a live scan report).
+1. In Claude Code or Codex, run `npx skills add KylonAI/self-driving-seo --skill self-driving-seo` (or install it in a Kylon workspace via [app.kylon.io/launch/seo-geo-audit](https://app.kylon.io/launch/seo-geo-audit) or from a live scan report).
 2. Let the agent infer your primary domain, brand regex (including misspellings), and Track 1 / Track 2 URL patterns from your pre-loaded V3 diagnosis or live sitemap, then confirm or correct its guesses on one card.
 3. Run the initial read-only baseline check (unblended SEO health, AI crawler/readiness checks, live AI answers, and Search Console scoreboard when connected) and review the proposed Keyword Desk schema and Automation schedules before enabling them.
 
