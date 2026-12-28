@@ -4,7 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import AiAnswerScreens, { type CapturedAnswer } from "@/components/ai-answer-screen";
 import { AiOverviews, LostSearches } from "@/components/ai-overviews";
-import { Page, Pill, WithState } from "@/components/seo-kit";
+import { AskForCallQuestions, Page, Pill, WithState } from "@/components/seo-kit";
 
 const ENGINES = ["chatgpt", "gemini", "google_ai_mode", "claude"];
 const NAME: Record<string, string> = { chatgpt: "ChatGPT", gemini: "Gemini", google_ai_mode: "Google AI Mode", claude: "Claude" };
@@ -30,6 +30,7 @@ function Answers() {
     <WithState>
       {(s) => {
         const questions = [...new Set(s.answers.map((a) => a.question))];
+        const waiting = s.questions.filter((q) => q.tracked && !questions.includes(q.text));
         const rows = (q: string) => s.answers.filter((a) => a.question === q) as unknown as CapturedAnswer[];
         return (
           <Page title="AI answers" sub={SUB[view]}>
@@ -51,9 +52,16 @@ function Answers() {
                       {ENGINES.map((e) => { const a = s.answers.find((x) => x.question === q && x.engine === e); return <td key={e} className="p-3">{a ? <Pill status={a.status} /> : <span className="text-zinc-300">—</span>}</td>; })}
                     </tr>
                   ))}
+                  {waiting.map((q) => (
+                    <tr key={q.id} className="border-b border-zinc-100 last:border-0">
+                      <td className="max-w-[360px] p-3">{q.text}</td>
+                      <td colSpan={ENGINES.length} className="p-3 text-zinc-500">No answers yet. Next check: Monday.</td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
+            <AskForCallQuestions state={s} />
             {open >= 0 && questions[open] && (
               <section>
                 <h2 className="mb-1 text-base font-semibold text-zinc-900">{questions[open]}</h2>

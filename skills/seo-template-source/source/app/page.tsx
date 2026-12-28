@@ -23,7 +23,7 @@ export default function SelfDriving() {
         const brand = s.site.brandNames[0] ?? s.site.domain;
         const started = Boolean(d.goal.startedAt);
         const waiting = d.moves.filter((m) => m.stage === "proposed" || m.stage === "your_turn");
-        const live = d.moves.filter((m) => m.stage === "live");
+        const live = d.moves.filter((m) => m.stage === "live" && m.kind !== "question");
         const runs = [...s.runs].reverse();
         const max = Math.max(1, d.goal.of ?? 0, ...runs.map((r) => r.buyerAnswers));
         const latest = s.runs[0];

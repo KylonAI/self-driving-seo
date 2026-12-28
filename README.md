@@ -44,6 +44,7 @@ To see what actually moves non-brand search instead of mixing everything togethe
 | Path | What it contains |
 | --- | --- |
 | [skills/self-driving-seo](skills/self-driving-seo/) | Installable Agent Skill (`SKILL.md`), four-track rules, and portable SEO Keyword Desk schema |
+| [skills/self-driving-seo/scripts/search_news.py](skills/self-driving-seo/scripts/search_news.py) | Lists what Google (including AI Overviews and AI Mode) and Bing officially published about search this week, with dates and links. No key needed |
 | [scripts/weekly_scoreboard.py](scripts/weekly_scoreboard.py) | Parameterized Python script that filters brand queries, classifies Tracks 1/2/4, and computes 4-week non-brand multipliers from Search Console data |
 | [scripts/watch_guardrail.py](scripts/watch_guardrail.py) | 14-day post-publish live page verifier (HTTP 200, title, meta description, canonical, JSON-LD) and traffic regression detector |
 | [automations](automations/) | Portable Automation templates for the daily rolling auto-fix draft and the weekly four-track scoreboard |
@@ -79,6 +80,9 @@ python3 scripts/weekly_scoreboard.py \
 python3 scripts/watch_guardrail.py \
   --baseline tests/fixtures/watch_sample.json \
   --dry-run
+
+# List this week's official Google and Bing search news
+python3 skills/self-driving-seo/scripts/search_news.py
 ```
 
 ## AI search numbers (AI Overviews and AI Mode)
@@ -114,6 +118,14 @@ Where the numbers go:
 - `scripts/weekly_scoreboard.py`: in each week put `"ai_totals"`, `"ai"` and `"site_totals"`. Raw API responses work as they are; a failed request goes in as `{"ok": false, "error": "..."}`. Each week then gets an `ai_search` block: AI clicks, impressions, CTR, share of site impressions, top AI pages. The output gets an `ai_search_trend` (first vs last full week; a week that starts before 2026-05-18 is marked `partial_window` and never used as either end; if the latest week failed the trend says `stale`) and an `ai_errors` list when any AI source failed. AI errors don't change the exit code, because the main non-brand curve is still valid. A top-level `"ai_pages"` list adds `tracks_ai`, the four-track split for AI traffic. Track 4 uses the position from the overall `pages` rows, since AI rows have none, and is marked `partial` if some AI pages have no position there. Without `ai_totals` the week falls back to adding up page rows, says `totals_basis: "page_rows"`, and gives no share.
 - `scripts/watch_guardrail.py`: add `baseline_ai_clicks_7d`, `current_ai_clicks_7d`, `baseline_ai_impr_7d`, `current_ai_impr_7d` (or `ai_gsc_error`) to a watch item and it gets an `ai_traffic_check` with the same window, lag and 25% drop rule as the main traffic check. Alerts start with "AI ". A failed AI request makes the run `ok: false`.
 
+## Questions from your customer calls (optional)
+
+The audit works out buyer questions from your website. If you want the ones buyers really ask, tell the agent "add questions from our customer calls" and point it to your notes. It reads only those, rewrites what it finds without names, companies or quotes, and shows you at most five questions. They are tracked only after you approve the exact wording. See [customer-call-questions.md](skills/self-driving-seo/references/customer-call-questions.md).
+
+## Weekly Google and AI search news
+
+Every Monday the plan starts by reading four official sources: Google's search documentation changes, Search Central blog and status dashboard, and the Bing Webmaster blog. When something affects your site it becomes one proposed move with the source link, and you decide. Most weeks it proposes nothing. ChatGPT, Claude and Perplexity publish no dated feed of search changes, so they aren't covered. See [search-news.md](skills/self-driving-seo/references/search-news.md).
+
 ## Guardrails built in
 
 - **One daily rolling draft**: never opens multiple parallel auto-fix drafts for the same site.
@@ -127,6 +139,8 @@ Where the numbers go:
 | --- | --- | --- |
 | `scripts/weekly_scoreboard.py` | Unit tests in `tests/test_seo_engine.py` on synthetic `example.com` Search Console fixtures (brand regex filtering, linear week-over-week multipliers, Track 1/2/4 classification) + CLI smoke run. AI search numbers tested in `tests/test_ai_search.py` (property totals vs page rows, share, trend, partial and failed weeks, AI tracks, host filter, raw and empty API responses, failed or malformed sources, dates before 2026-05-18, and output without AI input matching the previous release) + live end-to-end run against a real Search Console domain property with `scope=generativeAi` | Pass on fixtures and live `scope=generativeAi` Search Console data |
 | `scripts/watch_guardrail.py` | Unit tests for HTML tag & JSON-LD syntax extraction (`<title>`, `<meta name="description">`, canonical, JSON-LD), missing/incomplete Search Console window handling (`waiting_for_data` vs confirmed-zero rollback alerts and `data_error`), and `--dry-run` CLI smoke run. AI traffic check tested for drops, missing counts, failed AI requests, window lag, and live end-to-end verification with real `scope=generativeAi` traffic | Pass on fixtures and live `scope=generativeAi` Search Console data |
+| `skills/self-driving-seo/scripts/search_news.py` | Unit tests in `tests/test_search_news.py` on synthetic pages (week window, plain text, unreadable sources, changed layouts) + live runs against all four sources | Pass on fixtures and live pages. The Monday plan that uses it has not run in a live install yet |
+| Questions from customer calls (App) | Unit tests for the wording checks + the App's real API and pages on a local Postgres-compatible database: propose, approve, track, measure, Not now | Pass. Not yet tried with a real set of customer calls |
 | `automations/*.md` & `skills/self-driving-seo` | Adapted from the live Kylon production automations with all workspace IDs, domains, and keys parameterized | Template only (not executed live from this fresh repo) |
 
 ## Bring Antigravity CLI (`agy`) or your own coding agent

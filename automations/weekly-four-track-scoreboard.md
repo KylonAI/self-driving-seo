@@ -9,7 +9,8 @@
 2. **Pull AI search numbers too.** For each week run three more Search Console queries (see README, "AI search numbers"): `scope=generativeAi` with no dimensions (`ai_totals`), `scope=generativeAi` with `dimensions=["page"]`, paged with `startRow` (`ai`, and the current week as `ai_pages`), and the default scope with no dimensions (`site_totals`). If a request fails, pass `{"ok": false, "error": "<reason>"}` for it.
 3. **Run deterministic script.** Feed Search Console exports or API results into `scripts/weekly_scoreboard.py` with your explicit `--brand-regex` and Track 1/2 path rules.
 4. **Fail loud, never write zero.** If any data source returns `ok: false`, display `failed: <reason>` instead of `0`.
-5. **Post one compact scoreboard card.**
+5. **Check search news.** Follow `skills/self-driving-seo/references/search-news.md` and add one line to the card: what applies to this site, with its source link, or which source couldn't be read.
+6. **Post one compact scoreboard card.**
    - Top sentence naming which of the four tracks moved most vs prior week and baseline.
    - Four-row comparison table (Track 1 Category/Competitor, Track 2 Template/Task Pages, Track 3 Named Elsewhere, Track 4 Pages Already Ranking).
    - Short list of what actually shipped that week (excluding unshipped drafts or plans).
