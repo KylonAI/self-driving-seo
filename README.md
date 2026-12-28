@@ -1,5 +1,9 @@
 # Self-driving SEO
 
+<p align="center">
+  <img src="docs/images/non-brand-clicks-8x.jpg" width="800" alt="Bar chart: non-brand Google clicks to kylon.io grew 8x in 4 weeks, Nov 9 to Dec 6, 2026 (Google Search Console)">
+</p>
+
 An open-source SEO loop run by AI agents, packaged as Skills, scripts, and Automation templates for [Kylon](https://kylon.io/use-cases/seo-geo-audit), Claude Code, or Codex.
 
 See how it runs at Kylon: [kylon.io/use-cases/seo-geo-audit](https://kylon.io/use-cases/seo-geo-audit)
@@ -11,6 +15,17 @@ One-click workspace setup in Kylon: [app.kylon.io/launch/seo-geo-audit](https://
 This is the SEO system we built and run on `kylon.io` (8x non-brand Google Search Console clicks over 4 weeks, Nov 9 to Dec 6, 2026, linear scale, with non-brand queries driving clicks expanding from 9 to 51). People stay in charge of publishing: agents audit Search Console, group fixes into one daily rolling draft, and watch live pages for 14 days after release. A person clicks Publish once.
 
 Nothing in this repository holds customer data, workspace IDs, or API keys. All fixtures and examples use synthetic `example.com` data.
+
+## The App: see what it's doing and what needs you
+
+<p align="center">
+  <img src="docs/images/self-driving-seo-app.png" width="800" alt="Self-driving SEO App front page with demo data: goal progress, moves from proposed to measured, the next 24 hours, two decisions waiting for a person, and work done by itself">
+</p>
+<p align="center"><sub>Demo data for a made-up company.</sub></p>
+
+The repo includes a Kylon App that runs the loop toward a goal you set, such as being named in 12 of 24 AI answers to buyer questions. Its front page shows each move from proposed to measured, what the agent plans next, and what is waiting for you. Agents draft pages, fixes and outreach emails. You publish and send.
+
+To install it in Kylon, run the [free audit](https://kylon.io/use-cases/seo-geo-audit) and click **Fix all in Kylon**. To build it from source, give your agent [skills/seo-template-source](skills/seo-template-source/). Either way, the [install-seo](skills/install-seo/SKILL.md) skill sets it up from your audit on one card.
 
 ## Start with a live V3 diagnosis
 
@@ -44,6 +59,8 @@ To see what actually moves non-brand search instead of mixing everything togethe
 | Path | What it contains |
 | --- | --- |
 | [skills/self-driving-seo](skills/self-driving-seo/) | Installable Agent Skill (`SKILL.md`), four-track rules, and portable SEO Keyword Desk schema |
+| [skills/install-seo](skills/install-seo/) | Skill that sets up the App from your free audit on one card |
+| [skills/seo-template-source](skills/seo-template-source/) | Source code of the Self-driving SEO App, with the steps to build it |
 | [scripts/weekly_scoreboard.py](scripts/weekly_scoreboard.py) | Parameterized Python script that filters brand queries, classifies Tracks 1/2/4, and computes 4-week non-brand multipliers from Search Console data |
 | [scripts/watch_guardrail.py](scripts/watch_guardrail.py) | 14-day post-publish live page verifier (HTTP 200, title, meta description, canonical, JSON-LD) and traffic regression detector |
 | [automations](automations/) | Portable Automation templates for the daily rolling auto-fix draft and the weekly four-track scoreboard |
