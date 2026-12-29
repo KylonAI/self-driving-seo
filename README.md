@@ -25,7 +25,7 @@ Nothing in this repository holds customer data, workspace IDs, or API keys. All 
 
 The repo includes a Kylon App that runs the loop toward a goal you set, such as being named in 12 of 24 AI answers to buyer questions. Its front page shows each move from proposed to measured, what the agent plans next, and what is waiting for you. Agents draft pages, fixes and outreach emails. You publish and send.
 
-To install it in Kylon, run the [free audit](https://kylon.io/use-cases/seo-geo-audit) and click **Fix all in Kylon**. To build it from source, give your agent [skills/seo-template-source](skills/seo-template-source/). Either way, the [install-seo](skills/install-seo/SKILL.md) skill sets it up from your audit on one card.
+To install it in Kylon, run the [free audit](https://kylon.io/use-cases/seo-geo-audit) and click **Fix all in Kylon**. To build it from source, give your agent [skills/seo-template-source](skills/seo-template-source/). Either way, the [install-seo](skills/install-seo/SKILL.md) skill first hands you one fix from your audit, checked on your live page and ready to paste, then sets up the rest on one card.
 
 ## Start with a live V3 diagnosis
 

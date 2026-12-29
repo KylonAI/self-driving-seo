@@ -40,6 +40,10 @@ Before proposing a page, search the site's sitemap for one on the same topic. If
 
 A listing move asks a site to include the brand. Before proposing one, read the target's homepage. If it sells what the site sells, it is a rival: mark it (`POST /api/competitors { relation: "rival" }`) and move on. Never pitch platforms (YouTube, LinkedIn, X, TikTok) as listings; a creator video or a post is an `other` move. The App refuses both, and only a site a person marked as a listing source may skip the proposal.
 
+## Paste-ready fixes
+
+When the person pastes changes themselves (`drive.goal.publishVia` is `manual`, or nothing is set up yet), put the exact text in the move's `pasteText` and the page and spot in `pasteWhere`, then set it to `your_turn`. The App shows the text with a Copy button. Check the problem on the live page first, take every fact from the site, and leave no blanks. The App refuses placeholders, running code and broken structured data. A `pasteText` on a move still in `drafting` came from the audit and hasn't been checked.
+
 ## Publishing through a Kylon App
 
 When `drive.goal.publishVia` is `kylon_app`, the site is a Kylon App (`drive.goal.publishTarget` is its id). Keep one rolling draft a day: check out the App, make the change, run its validation, push a draft, and put the draft link in the move's `actionUrl` with stage `your_turn`. A person clicks Publish. Follow that App's own release rules (owners, languages, launch checks) on top of these.

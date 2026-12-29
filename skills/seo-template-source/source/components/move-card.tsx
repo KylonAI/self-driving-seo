@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useDecide } from "@/lib/seo/client";
 import type { SeoMove } from "@/lib/seo/types";
 
@@ -13,11 +14,38 @@ export const STAGE_LABEL: Record<string, string> = {
   dropped: "Dropped",
 };
 
+/** The exact text to paste and where it goes. Shown as plain text, never rendered. */
+function PasteBlock({ text, where }: { text: string; where: string }) {
+  const [copied, setCopied] = useState<"yes" | "no" | null>(null);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied("yes");
+    } catch {
+      setCopied("no");
+    }
+  };
+  return (
+    <div className="mt-2 rounded-lg border border-zinc-200">
+      <div className="flex items-start justify-between gap-3 border-b border-zinc-200 px-3 py-2">
+        <div className="min-w-0 text-xs text-zinc-700 break-words"><span className="font-medium text-zinc-900">Paste into:</span> {where}</div>
+        <button type="button" onClick={copy} className="shrink-0 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white">
+          {copied === "yes" ? "Copied" : "Copy"}
+        </button>
+      </div>
+      <pre tabIndex={0} aria-label="Text to paste" className="max-h-60 overflow-auto px-3 py-2 font-mono text-xs whitespace-pre-wrap break-words text-zinc-800">{text}</pre>
+      <div aria-live="polite" className="sr-only">{copied === "yes" ? "Copied" : ""}</div>
+      {copied === "no" && <div className="px-3 pb-2 text-xs text-red-700">Couldn&apos;t copy. Select the text above instead.</div>}
+    </div>
+  );
+}
+
 /** One move waiting for a person: what, why, the evidence, and the decision buttons. */
 export function DecisionItem({ move }: { move: SeoMove }) {
   const decide = useDecide();
   const pending = decide.isPending;
   const proposed = move.stage === "proposed";
+  const paste = move.stage === "your_turn" && move.pasteText && move.pasteWhere ? { text: move.pasteText, where: move.pasteWhere } : null;
   return (
     <div className="border-t border-zinc-100 py-3 first:border-0 first:pt-0">
       <div className="flex items-start gap-2">
@@ -29,6 +57,7 @@ export function DecisionItem({ move }: { move: SeoMove }) {
       )}
       {move.evidence && <div className="mt-1.5 border-l-2 border-zinc-200 pl-2 text-xs text-zinc-600">{move.evidence}</div>}
       {(move.ask ?? move.why) && <div className="mt-1 text-xs text-zinc-500">{move.ask ?? move.why}</div>}
+      {paste && <PasteBlock {...paste} />}
       <div className="mt-2 flex flex-wrap gap-2">
         {proposed ? (
           <button type="button" disabled={pending} onClick={() => decide.mutate({ moveId: move.id, decision: "approved" })} className="rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40">
@@ -42,7 +71,7 @@ export function DecisionItem({ move }: { move: SeoMove }) {
               </a>
             )}
             <button type="button" disabled={pending} onClick={() => decide.mutate({ moveId: move.id, decision: "approved" })} className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium disabled:opacity-40">
-              {move.kind === "listing" ? "I sent it" : "I published it"}
+              {move.kind === "listing" ? "I sent it" : paste ? "I pasted it" : "I published it"}
             </button>
           </>
         )}

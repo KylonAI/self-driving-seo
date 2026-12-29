@@ -2,6 +2,7 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { executeQuery, queryRows, type DbRow } from "@/lib/db";
+import { pasteProblem } from "./first-fix";
 import { cleanDomain, listingBlocker, type Relation } from "./screen";
 import { agentMayMove } from "./stages";
 import type { MoveKind, MoveStage, PublishVia, RuleProgress, SeoDrive, SeoMove, Who } from "./types";
@@ -88,6 +89,8 @@ function toMove(r: DbRow): SeoMove {
     owner: (r.owner as string) ?? null,
     lane: (r.lane as string) ?? null,
     targetDomain: (r.target_domain as string) ?? null,
+    pasteText: (r.paste_text as string) ?? null,
+    pasteWhere: (r.paste_where as string) ?? null,
     addedBy: r.added_by as Who,
     createdAt: iso(r.created_at) ?? "",
     updatedAt: iso(r.updated_at) ?? "",
@@ -134,6 +137,8 @@ export interface MoveInput {
   owner?: string | null;
   lane?: string | null;
   targetDomain?: string | null;
+  pasteText?: string | null;
+  pasteWhere?: string | null;
 }
 
 const LOCALE = /^[a-z]{2,3}(-[a-z0-9]{2,8})?$/i;
@@ -174,6 +179,27 @@ async function checkWaiting(site: DbRow, owner: string | null, except: string | 
     throw new DriveError(409, `${limit} moves already wait for ${owner ?? "a person"}. Finish or drop one before adding another.`);
 }
 
+const PASTE_MAX = 20_000;
+function pasted(v: unknown): string | null {
+  if (v == null) return null;
+  if (typeof v !== "string") throw new DriveError(400, "pasteText must be text. Send structured data as a string, in its script tag.");
+  return v.trim() || null;
+}
+/**
+ * A person is only shown text that is ready: it says where it goes and has no blanks. While a move
+ * is still being drafted anything may be stored; the audit's own suggestion starts out that way.
+ */
+function checkPaste(x: { stage: MoveStage; text: string | null; where: string | null; sent: boolean; domain: string }) {
+  if ((x.text?.length ?? 0) > PASTE_MAX) throw new DriveError(400, `pasteText can be up to ${PASTE_MAX} characters.`);
+  if (x.stage !== "your_turn" || !x.text) return;
+  if (!x.where) {
+    if (x.sent) throw new DriveError(422, "Say where the text goes (pasteWhere): the page and the spot on it.");
+    return;
+  }
+  const problem = pasteProblem(x.text, x.domain);
+  if (problem) throw new DriveError(422, problem);
+}
+
 const STAGES: MoveStage[] = ["proposed", "drafting", "your_turn", "live", "measured", "dropped"];
 const KINDS: MoveKind[] = ["page", "listing", "fix", "other"];
 
@@ -195,11 +221,14 @@ export async function createMove(input: MoveInput, by: Who = "agent") {
     if (by === "agent" && stage !== "proposed" && screened.relation !== "source")
       throw new DriveError(409, `Propose ${targetDomain} first: only sites marked as a listing source can skip the ask.`);
   }
+  const pasteText = pasted(input.pasteText);
+  const pasteWhere = short(input.pasteWhere, 500);
+  checkPaste({ stage, text: pasteText, where: pasteWhere, sent: true, domain: String(site.domain) });
   if (stage === "proposed" || stage === "your_turn") await checkWaiting(site, owner);
   const moveId = id();
   await executeQuery(
-    "INSERT INTO seo_moves (id, site_id, kind, title, why, evidence, target_questions, stage, ask, action_label, action_url, named_before, locale, owner, lane, target_domain, added_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    [moveId, sid, kind, input.title.trim().slice(0, 300), input.why ?? null, input.evidence ?? null, JSON.stringify(input.targetQuestions ?? []), stage, input.ask ?? null, input.actionLabel ?? null, input.actionUrl ?? null, input.namedBefore ?? null, loc, owner, lane, targetDomain, by],
+    "INSERT INTO seo_moves (id, site_id, kind, title, why, evidence, target_questions, stage, ask, action_label, action_url, named_before, locale, owner, lane, target_domain, paste_text, paste_where, added_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    [moveId, sid, kind, input.title.trim().slice(0, 300), input.why ?? null, input.evidence ?? null, JSON.stringify(input.targetQuestions ?? []), stage, input.ask ?? null, input.actionLabel ?? null, input.actionUrl ?? null, input.namedBefore ?? null, loc, owner, lane, targetDomain, pasteText, pasteWhere, by],
   );
   return { id: moveId };
 }
@@ -222,6 +251,9 @@ export async function updateMove(moveId: string, input: MoveInput, by: Who = "ag
   const ownerChanged = input.owner !== undefined && (owner ?? "").toLowerCase() !== String(m.owner ?? "").toLowerCase();
   if ((to === "proposed" && from !== "proposed") || (ownerChanged && (to === "proposed" || to === "your_turn")))
     await checkWaiting(await theSite(), owner, moveId);
+  const pasteText = input.pasteText !== undefined ? pasted(input.pasteText) : ((m.paste_text as string) ?? null);
+  const pasteWhere = input.pasteWhere !== undefined ? short(input.pasteWhere, 500) : ((m.paste_where as string) ?? null);
+  checkPaste({ stage: to, text: pasteText, where: pasteWhere, sent: input.pasteText !== undefined, domain: String((await theSite()).domain) });
   const sets: string[] = [];
   const params: (string | number | null)[] = [];
   const set = (col: string, v: string | number | null) => {
@@ -247,6 +279,8 @@ export async function updateMove(moveId: string, input: MoveInput, by: Who = "ag
   if (input.locale !== undefined) set("locale", locale(input.locale));
   if (input.owner !== undefined) set("owner", short(input.owner, 128));
   if (input.lane !== undefined) set("lane", short(input.lane, 64));
+  if (input.pasteText !== undefined) set("paste_text", pasteText);
+  if (input.pasteWhere !== undefined) set("paste_where", pasteWhere);
   if (input.targetDomain !== undefined) {
     if (m.kind === "listing") set("target_domain", (await screenListing(String(m.site_id), input.targetDomain)).domain);
     else set("target_domain", short(input.targetDomain, 255));
