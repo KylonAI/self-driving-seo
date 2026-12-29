@@ -65,7 +65,7 @@ function quoteLeftOpen(text: string, onClose?: (rest: string) => boolean): boole
     if (open && c === "\\") i++;
     else if (c === open) open = "";
     else if (!open && (c === '"' || c === "'")) {
-      if (i === 0 || /[\s=(:,[{>+?&|!;]/.test(text[i - 1])) open = c;
+      if (i === 0 || /[\s=(:,[{>+?&|!;]$|\b[bfru]{1,2}$/i.test(text.slice(Math.max(0, i - 4), i))) open = c;
       else if (onClose?.(text.slice(i + 1))) return true;
     }
   }
@@ -88,12 +88,12 @@ function isProperty(before: string, after: string) {
     && /^\s*[,}]/.test(after);
 }
 
-/** Whether the "]" at this place closes a Markdown image, whose address is what people see. */
+/** Whether the "]" at this place closes a Markdown image or an escaped \[, whose address is what people see. */
 function isImage(text: string, close: number) {
   let depth = 0;
   for (let i = close; i >= 0; i--) {
     if (text[i] === "]") depth++;
-    else if (text[i] === "[" && --depth === 0) return text[i - 1] === "!";
+    else if (text[i] === "[" && --depth === 0) return text[i - 1] === "!" || text[i - 1] === "\\";
   }
   return true;
 }

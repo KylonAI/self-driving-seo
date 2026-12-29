@@ -67,6 +67,8 @@ test("tags search engines read, code and odd addresses need a person", () => {
     `"description": "See [pricing](/old)"`,
     `See [pricing](/old)",`,
     `const s = "{ href: '/old' }"`,
+    `f"See <a href='/old'>x</a> now" + end`,
+    "\\[x](/old)",
   ]) both(text);
   // Text people read.
   both('Set href: "/old" in your menu.');

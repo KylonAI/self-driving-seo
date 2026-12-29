@@ -30,7 +30,7 @@ async function theSite(): Promise<DbRow> {
 
 /** Holds the site while pages are counted and claimed, so two requests at once can't both pass. */
 async function lockSite(tx: Tx, siteId: string): Promise<DbRow> {
-  const [site] = await tx.queryRows<DbRow>("SELECT * FROM seo_sites WHERE id = ? FOR UPDATE", [siteId]);
+  const [site] = await tx.queryRows<DbRow>("SELECT * FROM seo_sites WHERE id = ? FOR NO KEY UPDATE", [siteId]);
   return site;
 }
 

@@ -312,6 +312,8 @@ export async function updateMove(moveId: string, input: MoveInput, by: Who = "ag
     const pages = sitePages(input.pages, String((await theSite()).domain));
     // A person's no is kept by page, so a fix always names them.
     if (m.kind === "fix" && !pages.length) throw new DriveError(400, "A fix names the pages it changes.");
+    if (by === "agent" && m.kind === "fix" && (from === "proposed" || from === "your_turn") && arr(m.pages).length && [...pages].sort().join(" ") !== [...arr(m.pages)].sort().join(" "))
+      throw new DriveError(409, "A person is deciding on this fix, so its pages stay as they are. Drop it and propose the right pages instead.");
     set("pages", JSON.stringify(pages));
   }
   if (input.evidenceAt !== undefined) set("evidence_at", evidenceTime(input.evidenceAt) ?? new Date().toISOString());
