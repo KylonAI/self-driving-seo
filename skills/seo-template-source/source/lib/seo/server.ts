@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { executeQuery, queryRows, type DbRow } from "@/lib/db";
 import { loadDeep } from "./deep";
 import { createMove, DriveError, loadDrive, logActivity, replacePlan, type MoveInput } from "./drive";
+import { pickFirstFix, type AuditFinding, type AuditFix } from "./first-fix";
 import { cleanDomain, isListingHost, pageSummary, isPlatform, isRecommendedProduct, listingBlocker, looksLikeRival, type Relation } from "./screen";
 import type { AnswerSource, AnswerStatus, SeoAnswer, SeoState, Who } from "./types";
 
@@ -134,7 +135,7 @@ export async function importScan(scanId: string): Promise<{ siteId: string; runI
     createdAt?: string;
     stages?: {
       brand?: string; aiAnswers?: ScanAnswer[]; siteResult?: { topFindings?: { id: string; page: string; detail: string; severity: string }[] }; questions?: string[];
-      v3?: { category?: string };
+      v3?: { category?: string; actionPlan?: AuditFix[] };
     };
   };
   if (scan.status !== "completed") throw new ImportError(409, "That audit hasn't finished yet. Try again in a minute.");
@@ -232,7 +233,9 @@ export async function importScan(scanId: string): Promise<{ siteId: string; runI
   const named = aiAnswers.filter((a) => isNamed(a.status)).length;
   const buyerNamed = buyer.filter((a) => isNamed(a.status)).length;
   const [moveCount] = await queryRows<DbRow>("SELECT count(*)::int AS n FROM seo_moves WHERE site_id = ?", [siteId]);
-  if (!Number(moveCount?.n ?? 0)) await seedDrive({ siteId, scanId, brand, domain, category, buyer, buyerNamed, aiAnswers, cited: [...cited].sort((x, y) => y[1] - x[1]), findings });
+  // Moves belong to the App's one site, the first imported: another domain's audit starts none.
+  const [main] = await queryRows<DbRow>("SELECT id FROM seo_sites ORDER BY created_at LIMIT 1");
+  if (!Number(moveCount?.n ?? 0) && String(main?.id) === siteId) await seedDrive({ siteId, scanId, brand, domain, category, buyer, buyerNamed, aiAnswers, cited: [...cited].sort((x, y) => y[1] - x[1]), findings, plan: Array.isArray(stages.v3?.actionPlan) ? stages.v3.actionPlan : [] });
   await executeQuery("INSERT INTO seo_research_log (id, site_id, summary, created_by) VALUES (?, ?, ?, 'audit')", [
     id(),
     siteId,
@@ -402,24 +405,23 @@ async function homepageText(domain: string): Promise<string | null> {
 const ENGINE_NAMES: Record<string, string> = { chatgpt: "ChatGPT", gemini: "Gemini", google_ai_mode: "AI Mode", claude: "Claude" };
 
 /**
- * First install only: propose a goal and the first three moves from the audit, and log
- * what was done, so the Self-driving page has something real to show on day one.
+ * First install only: start the first fix, propose a goal and the other first moves from the
+ * audit, and log what was done, so the Self-driving page has something real to show on day one.
  */
 /** A seed move that can't be made (the screen or the waiting limit refuses it) is skipped, not fatal. */
-async function trySeed(input: MoveInput): Promise<boolean> {
+async function trySeed(input: MoveInput): Promise<string | null> {
   try {
-    await createMove(input, "agent");
-    return true;
+    return (await createMove(input, "agent")).id;
   } catch (error) {
     if (!(error instanceof DriveError)) throw error;
     await logActivity({ kind: "skip", text: `Skipped a first move: ${input.title}`, detail: error.message });
-    return false;
+    return null;
   }
 }
 
 async function seedDrive(x: {
   siteId: string; scanId: string; brand: string; domain: string; category: string | null; buyer: ScanAnswer[]; buyerNamed: number; aiAnswers: ScanAnswer[];
-  cited: [string, number][]; findings: { id: string; page: string; detail: string; severity: string }[];
+  cited: [string, number][]; findings: AuditFinding[]; plan: AuditFix[];
 }) {
   const total = x.buyer.filter((a) => a.status !== "error").length;
   const target = Math.min(total, Math.max(x.buyerNamed + 4, Math.ceil(total * 0.4)));
@@ -429,7 +431,19 @@ async function seedDrive(x: {
     [target, total, goalDate, `Be named in ${target} of ${total} buyer answers by ${new Date(goalDate + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric" })}`, x.siteId],
   );
 
-  // 1. The buyer question lost in the most apps: a page that answers it.
+  // 1. The first fix, before any setup. It starts in drafting: writing a text changes nothing on the
+  // site, and the agent still has to check it on the live page before it becomes the person's turn.
+  const first = pickFirstFix(x.plan, x.findings, x.domain);
+  const firstId = first && (await trySeed({
+    kind: "fix",
+    title: first.title,
+    why: "A small fix you can paste today, before you set anything up.",
+    evidence: first.evidence,
+    stage: "drafting",
+    pasteText: first.suggestion,
+  }));
+
+  // 2. The buyer question lost in the most apps: a page that answers it.
   const lostBy = new Map<string, string[]>();
   for (const a of x.buyer) if (a.status === "absent") lostBy.set(a.question.trim(), [...(lostBy.get(a.question.trim()) ?? []), a.engine]);
   const [q, engines] = [...lostBy].sort((a, b) => b[1].length - a[1].length)[0] ?? [];
@@ -445,7 +459,7 @@ async function seedDrive(x: {
       namedBefore: 0,
     })) made++;
   }
-  // 2. The site AI cites most in answers that leave the brand out: get listed there.
+  // 3. The site AI cites most in answers that leave the brand out: get listed there.
   // Only a site that can list you: not a platform (YouTube, LinkedIn), not a product the answers
   // recommend, and not a site whose own homepage says it sells what you sell. None left: no move.
   const texts = x.aiAnswers.map((a) => a.markdown ?? "");
@@ -472,9 +486,9 @@ async function seedDrive(x: {
       stage: "proposed",
     })) made++;
   }
-  // 3. The worst site problem: a fix for the daily draft.
+  // 4. Nothing to paste: propose the worst site problem for the daily draft instead.
   const f = [...x.findings].sort((a, b) => a.severity.localeCompare(b.severity))[0];
-  if (f) {
+  if (f && !firstId) {
     if (await trySeed({
       kind: "fix",
       title: `Fix ${f.page}: ${f.detail}`,
@@ -484,6 +498,7 @@ async function seedDrive(x: {
     })) made++;
   }
   await logActivity({ kind: "import", text: `Imported your free audit: ${x.aiAnswers.length} answers from 4 apps, ${new Set(x.aiAnswers.map((a) => a.question)).size} questions, ${x.findings.length} site problem${x.findings.length === 1 ? "" : "s"}` });
+  if (firstId) await logActivity({ kind: "draft", text: `Started on your first fix: ${first.title}`, detail: "Nothing on your site changes until you say so.", undo: { moveId: firstId } });
   await logActivity({ kind: "propose", text: `Proposed the goal and ${made} first move${made === 1 ? "" : "s"}`, detail: "They wait for you under Your turn." });
   await replacePlan([
     { atLabel: "After you start", text: "Draft the moves you approve into one rolling draft and post it for you to publish." },
