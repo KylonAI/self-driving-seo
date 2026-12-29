@@ -133,6 +133,10 @@ export interface SeoMove {
   /** The link changes the App checked, and what to restore on a revert. */
   safeChanges: { page: string; before: string; after: string }[] | null;
   clearedAt: string | null;
+  /** The exact text to paste. Ready for a person only on a your_turn move that also has pasteWhere. */
+  pasteText: string | null;
+  /** The page and the spot the text goes, in plain words. */
+  pasteWhere: string | null;
   addedBy: Who;
   createdAt: string;
   updatedAt: string;
