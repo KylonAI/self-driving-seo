@@ -34,6 +34,9 @@ interface Target { start: number; end: number; value: string }
 function targets(text: string): Target[] {
   const found: Target[] = [];
   for (const m of text.matchAll(HREF)) {
+    // In JSON the name is quoted too, "href": "…": look from before its own quote.
+    const name = /["']/.test(m[1][4]) && text[m.index - 1] === m[1][4] ? m.index - 1 : m.index;
+    if (inString(text.slice(0, name), text.slice(m.index + m[0].length))) continue;
     if (/=\s*\{?\s*$/.test(m[1])) {
       const tag = [...text.slice(0, m.index).matchAll(/<([A-Za-z][\w.]*)/g)].at(-1);
       if (!tag || !/^(a|A|[A-Z][a-z][\w.]*)$/.test(tag[1]) || /image|head|script|meta|seo/i.test(tag[1])) continue;
@@ -44,7 +47,7 @@ function targets(text: string): Target[] {
     found.push({ start, end: start + m[3].length, value: m[3] });
   }
   for (const m of text.matchAll(MD_LINK)) {
-    if (!/[\s)]/.test(text[m.index + m[0].length] ?? "") || isImage(text, m.index) || indented(text, m.index)) continue;
+    if (!/[\s)]/.test(text[m.index + m[0].length] ?? "") || isImage(text, m.index) || indented(text, m.index) || inString(text.slice(0, m.index), text.slice(m.index + m[0].length))) continue;
     found.push({ start: m.index + 2, end: m.index + 2 + m[1].length, value: m[1] });
   }
   for (const m of text.matchAll(MD_REF)) {
@@ -53,6 +56,24 @@ function targets(text: string): Target[] {
   }
   return found.sort((a, b) => a.start - b.start);
 }
+
+/** Walks past quoted strings. An apostrophe in a word opens nothing. */
+function quoteLeftOpen(text: string, onClose?: (rest: string) => boolean): boolean {
+  let open = "";
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (open && c === "\\") i++;
+    else if (c === open) open = "";
+    else if (!open && (c === '"' || c === "'")) {
+      if (i === 0 || /[\s=(:,[{>+?&|!;]/.test(text[i - 1])) open = c;
+      else if (onClose?.(text.slice(i + 1))) return true;
+    }
+  }
+  return onClose ? false : open !== "";
+}
+
+/** Whether a link sits inside a quoted string, title='href="…"' or "See <a href='…'>", so its address may be text or data. */
+const inString = (before: string, after: string) => quoteLeftOpen(before) || quoteLeftOpen(after, (rest) => /^\s*([,;)\]}]|\/?>|$)/.test(rest));
 
 /** Four spaces in, a line of Markdown is a code sample. */
 const indented = (text: string, at: number) => /^( {4}| *\t)/.test(text.slice(text.lastIndexOf("\n", at) + 1));
@@ -148,6 +169,9 @@ export function pagePath(page: string, domain: string): string | null {
 export interface Hop { url: string; status: number; location: string | null }
 
 const HOME = /^\/([a-z]{2}(-[a-z]{2,4}){0,2}\/?)?((index|home|default)(\.\w+)?\/?)?$/i;
+/** The homepage itself. A two-letter path may be a language or a page, /ai or /hr, so it isn't enough. */
+const THE_HOME = /^\/((index|home|default)(\.\w+)?\/?)?$/i;
+const flat = (p: string) => p.replace(/\/+$/, "").toLowerCase();
 
 /**
  * Whether the old address says, by a permanent redirect, that the new one replaces it. trail is
@@ -170,7 +194,7 @@ export function redirectBlocker(from: string, to: string, trail: Hop[], domain: 
   const end = new URL(last.url);
   end.hash = hash;
   if (end.toString() !== b.toString()) return `${from} leads to ${end}, not to ${to}. ${ASK}`;
-  if (!HOME.test(a.pathname) && HOME.test(b.pathname)) return `${from} now leads to a homepage, so the page it was is probably gone. ${ASK}`;
+  if (HOME.test(b.pathname) && !THE_HOME.test(a.pathname) && flat(a.pathname) !== flat(b.pathname)) return `${from} now leads to a homepage, so the page it was is probably gone. ${ASK}`;
   return null;
 }
 
@@ -189,8 +213,8 @@ const ENOUGH = { clicks: 10, impressions: 100 };
 /** How much a page's numbers swing by themselves, against pure chance: impressions far more than clicks. */
 const SWING = { clicks: 1.5, impressions: 6 };
 
-/** Whether a fall is more than the usual ups and downs of numbers this small. was is a two-week average. */
-const isReal = (now: number, was: number, swing: number) => was - now >= 3 * Math.sqrt(1.5 * was * swing);
+/** Whether a fall is more than the usual ups and downs of numbers this small. was is a two-week average. Nothing at all is never usual. */
+const isReal = (now: number, was: number, swing: number) => now === 0 || was - now >= 3 * Math.sqrt(1.5 * was * swing);
 
 /**
  * Compares each full day since publishing with the same weekdays of the two weeks before it. The

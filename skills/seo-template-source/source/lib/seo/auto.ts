@@ -170,13 +170,17 @@ export async function clearForPublishing(moveId: string, input: { changes?: Part
   return { cleared: true, pages, until: new Date(Date.now() + CLEARED_HOURS * HOUR).toISOString() };
 }
 
+/** Each fix a person declined or took back, with the pages it was about. */
+const saidNo = (db: Pick<Tx, "queryRows">, sid: string) =>
+  db.queryRows<DbRow>("SELECT move_id, pages, created_at FROM seo_decisions WHERE site_id = ? AND (decision = 'undone' OR (decision = 'not_now' AND kind IN ('propose:fix', 'publish:fix')))", [sid]);
+
 /** Why these pages can't change by themselves now. Asked before the slow checks, and again under the lock. */
 async function checkPages(db: Pick<Tx, "queryRows">, sid: string, domain: string, moveId: string, pages: string[]) {
   const [alert] = await db.queryRows<DbRow>("SELECT page FROM seo_watch_items WHERE site_id = ? AND move_id IS NOT NULL AND status = 'alert' LIMIT 1", [sid]);
   if (alert) throw new DriveError(409, `${alert.page} waits for a decision or is being put back. Nothing else goes out by itself until that is settled.`);
 
   // A person's no holds for the pages it was about, whatever became of the move since.
-  const answers = await db.queryRows<DbRow>("SELECT move_id, pages FROM seo_decisions WHERE site_id = ? AND (decision = 'undone' OR (decision = 'not_now' AND kind IN ('propose:fix', 'publish:fix')))", [sid]);
+  const answers = await saidNo(db, sid);
   if (answers.some((d) => d.move_id === moveId)) throw new DriveError(409, "A person said no to this fix, so it needs their go-ahead.");
   const no = new Set(answers.flatMap((d) => json<string[]>(d.pages, [])));
   const again = pages.find((p) => no.has(p));
@@ -231,21 +235,30 @@ export async function publishedByItself(m: DbRow) {
 
   return transaction(async (tx) => {
     const now = await lockSite(tx, sid);
+    const old = await tx.queryRows<DbRow>("SELECT id, page, decision FROM seo_watch_items WHERE site_id = ?", [sid]);
+    const rowOf = (path: string) => old.find((w) => pagePath(String(w.page), domain) === path);
+    // A person's Undo comes first: taking the page over here would lose it.
+    const back = pages.find((p) => rowOf(p)?.decision === "revert");
+    if (back) throw new DriveError(409, `A person took back an earlier fix on ${back}. Put back whatever part of this one is already live, then restore that page's old links.`);
     const blocked = siteBlocker(now);
-    const late = blocked ? "after publishing without asking was turned off" : Date.now() - time(m.cleared_at) > CLEARED_HOURS * HOUR ? "more than a day after it was checked" : null;
+    const refused = (await saidNo(tx, sid)).some((d) => time(d.created_at) > time(m.cleared_at) && json<string[]>(d.pages, []).some((p) => pages.includes(p)));
+    const late = blocked ? "after publishing without asking was turned off"
+      : refused ? "after a person said no to a fix on the same page"
+      : Date.now() - time(m.cleared_at) > CLEARED_HOURS * HOUR ? "more than a day after it was checked" : null;
     if (missing) {
-      if (blocked) throw new DriveError(409, `${blocked} Set this move to your_turn.`);
-      if (late) throw new DriveError(409, "This fix was cleared more than a day ago. Clear it again before publishing.");
+      const undo = "Put back whatever part of this fix is already live, then";
+      if (blocked) throw new DriveError(409, `${blocked} ${undo} set this move to your_turn.`);
+      if (refused) throw new DriveError(409, `A person said no to a fix on the same page since this one was cleared. ${undo} set this move to your_turn.`);
+      if (late) throw new DriveError(409, `This fix was cleared more than a day ago. ${undo} clear it again before publishing.`);
       throw new DriveError(409, `Not live yet: ${missing}. Check the live page and send this again, or put the change back.`);
     }
     const moved = await tx.queryRows<DbRow>("UPDATE seo_moves SET stage = 'live', live_at = now(), link_counts = ?::jsonb, updated_at = now() WHERE id = ? AND stage = 'drafting' AND cleared_at IS NOT NULL RETURNING id", [JSON.stringify(counts), moveId]);
     if (!moved.length) throw new DriveError(409, "This move is no longer being drafted, so put the change back.");
     const note = late ? `Went live ${late}.` : null;
-    const old = await tx.queryRows<DbRow>("SELECT id, page FROM seo_watch_items WHERE site_id = ?", [sid]);
     for (const path of pages) {
       const row = [moveId, WATCH_DAYS, note, late ? "alert" : "watching", late ? "late" : null];
       // One row a page: an earlier watch on it, however it was written, becomes this one.
-      const had = old.find((w) => pagePath(String(w.page), domain) === path);
+      const had = rowOf(path);
       if (had) await tx.executeQuery("UPDATE seo_watch_items SET move_id = ?, days = ?, traffic_note = ?, status = ?, alert_kind = ?, published_at = now(), live_check = 'new links live', kept = '[]'::jsonb, decision = NULL, decided_by = NULL, updated_at = now() WHERE id = ?", [...row, String(had.id)]);
       else await tx.executeQuery("INSERT INTO seo_watch_items (move_id, days, traffic_note, status, alert_kind, id, site_id, page, published_at, live_check) VALUES (?, ?, ?, ?, ?, ?, ?, ?, now(), 'new links live')", [...row, id(), sid, `https://${domain}${path}`]);
       await tx.executeQuery("INSERT INTO seo_site_changes (id, site_id, page, changed_at, source, summary) VALUES (?, ?, ?, now(), 'self-driving seo', ?) ON CONFLICT DO NOTHING", [id(), sid, path, String(m.title).slice(0, 500)]);
@@ -259,17 +272,25 @@ export async function publishedByItself(m: DbRow) {
 
 /**
  * A person wants an automatic fix put back. The daily drive restores the old links, then says so.
- * False when none of its pages are its own any more, because a later change took them over.
+ * False when none of its pages are its own any more, because a later fix took them over. When only
+ * some are, the rest say so where the person looks. Holds the site, so a fix going live at the same
+ * moment can't take a page over in between.
  */
 export async function askToRevert(moveId: string, by: string): Promise<boolean> {
+  const site = await theSite();
   return transaction(async (tx) => {
+    await lockSite(tx, String(site.id));
     const rows = await tx.queryRows<DbRow>(
-      "UPDATE seo_watch_items SET decision = 'revert', decided_by = ?, status = 'alert', traffic_note = 'Being put back.', updated_at = now() WHERE move_id = ? AND decision IS DISTINCT FROM 'reverted' AND decision IS DISTINCT FROM 'revert' RETURNING site_id",
+      "UPDATE seo_watch_items SET decision = 'revert', decided_by = ?, status = 'alert', traffic_note = 'Being put back.', updated_at = now() WHERE move_id = ? AND decision IS DISTINCT FROM 'reverted' AND decision IS DISTINCT FROM 'revert' RETURNING id",
       [by, moveId],
     );
     if (!rows.length) return false;
     const [m] = await tx.queryRows<DbRow>("UPDATE seo_moves SET reverted_at = now(), result = 'Being put back', updated_at = now() WHERE id = ? RETURNING pages", [moveId]);
-    await tx.executeQuery("INSERT INTO seo_decisions (id, site_id, move_id, kind, decision, decided_by, pages) VALUES (?, ?, ?, 'watch:fix', 'undone', ?, ?::jsonb)", [id(), String(rows[0].site_id), moveId, by, JSON.stringify(json<string[]>(m?.pages, []))]);
+    const pages = json<string[]>(m?.pages, []);
+    const own = (await tx.queryRows<DbRow>("SELECT page FROM seo_watch_items WHERE move_id = ?", [moveId])).map((w) => pagePath(String(w.page), String(site.domain)));
+    const taken = pages.filter((p) => !own.includes(p));
+    if (taken.length) await tx.executeQuery("UPDATE seo_watch_items SET traffic_note = ? WHERE move_id = ? AND decision = 'revert'", [`Being put back. Not on ${taken.join(", ")}: a later fix changed ${taken.length === 1 ? "that page" : "those pages"}, so undo that one too if you want it back.`, moveId]);
+    await tx.executeQuery("INSERT INTO seo_decisions (id, site_id, move_id, kind, decision, decided_by, pages) VALUES (?, ?, ?, 'watch:fix', 'undone', ?, ?::jsonb)", [id(), String(site.id), moveId, by, JSON.stringify(pages)]);
     return true;
   });
 }

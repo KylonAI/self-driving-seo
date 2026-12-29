@@ -11,6 +11,9 @@ test("a new link address changes no wording", () => {
   allowed('<a class="x" href="/old">Guide</a>', '<a class="x" href="/new">Guide</a>', [["/old", "/new"]]);
   allowed("<Link onClick={() => go()} href={'/old'}>Guide</Link>", "<Link onClick={() => go()} href={'/new'}>Guide</Link>", [["/old", "/new"]]);
   allowed('{ label: "Guide", href: "/old" }', '{ label: "Guide", href: "/new" }', [["/old", "/new"]]);
+  allowed('{ "label": "Guide", "href": "/old" }', '{ "label": "Guide", "href": "/new" }', [["/old", "/new"]]);
+  allowed(`<p>Don't miss <a class='k' href="/old">what's new</a> in our users' "best of" list</p>`, `<p>Don't miss <a class='k' href="/new">what's new</a> in our users' "best of" list</p>`, [["/old", "/new"]]);
+  allowed(`{ label: 'Don\\'t miss', href: '/old' }, { label: "It's here", href: "/same" }`, `{ label: 'Don\\'t miss', href: '/new' }, { label: "It's here", href: "/same" }`, [["/old", "/new"]]);
   allowed("[guide]: https://a.com/old", "[guide]: https://a.com/new", [["https://a.com/old", "https://a.com/new"]]);
   allowed("[a](https://a.com/x_(b)) [c](/same)", "[a](https://a.com/y_(b)) [c](/same)", [["https://a.com/x_(b)", "https://a.com/y_(b)"]]);
   allowed("[![logo](/logo.png)](/old)", "[![logo](/logo.png)](/new)", [["/old", "/new"]]);
@@ -52,6 +55,19 @@ test("tags search engines read, code and odd addresses need a person", () => {
   both('<BASE href="/old">');
   both('<area href="/old">');
   both('<Image href="/old" />');
+  // A link written inside a quoted string is text or data.
+  for (const text of [
+    `<Tip text='Use href="/old"' />`,
+    `<a title='href="/old"' href="/x">Guide</a>`,
+    `<a aria-label="go to href='/old'" href="/x">Guide</a>`,
+    `<Demo html='<a href="/old">x</a>' />`,
+    `const s = "Paste <a href='/old'>x</a> in your page"`,
+    `Paste <a href='/old'>x</a> in your page"`,
+    `"text": "See <a href='/old'>x</a>"`,
+    `"description": "See [pricing](/old)"`,
+    `See [pricing](/old)",`,
+    `const s = "{ href: '/old' }"`,
+  ]) both(text);
   // Text people read.
   both('Set href: "/old" in your menu.');
   both('Write { href: "/old" } there.');
@@ -86,6 +102,9 @@ test("only a permanent redirect on the same site says where a link belongs", () 
   ask("https://x.github.io/p", "https://y.github.io/p", [at("https://x.github.io/p", 301, "https://y.github.io/p"), at("https://y.github.io/p")], /Only links/);
   ask("https://a.com/blog/post", "https://a.com/en", [at("https://a.com/blog/post", 301, "/en"), at("https://a.com/en")], /homepage/);
   for (const home of ["/", "/index.html", "/home", "/zh-hans", "/en/index.html"]) ask("https://a.com/blog/post", `https://a.com${home}`, [at("https://a.com/blog/post", 301, home), at(`https://a.com${home}`)], /homepage/);
+  for (const page of ["/ai", "/hr"]) ask(`https://a.com${page}`, "https://a.com/", [at(`https://a.com${page}`, 301, "/"), at("https://a.com/")], /homepage/);
+  ok("https://a.com/en/", "https://a.com/en", [at("https://a.com/en/", 308, "/en"), at("https://a.com/en")]);
+  ok("https://a.com/index.html", "https://a.com/", [at("https://a.com/index.html", 301, "/"), at("https://a.com/")]);
   ask("https://a.com/old", "https://a.com/new", [], /couldn't be read/);
 });
 

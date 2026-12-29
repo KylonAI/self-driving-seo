@@ -308,13 +308,20 @@ export async function updateMove(moveId: string, input: MoveInput, by: Who = "ag
     if (m.kind === "listing") set("target_domain", (await screenListing(String(m.site_id), input.targetDomain)).domain);
     else set("target_domain", short(input.targetDomain, 255));
   }
-  if (input.pages !== undefined) set("pages", JSON.stringify(sitePages(input.pages, String((await theSite()).domain))));
+  if (input.pages !== undefined) {
+    const pages = sitePages(input.pages, String((await theSite()).domain));
+    // A person's no is kept by page, so a fix always names them.
+    if (m.kind === "fix" && !pages.length) throw new DriveError(400, "A fix names the pages it changes.");
+    set("pages", JSON.stringify(pages));
+  }
   if (input.evidenceAt !== undefined) set("evidence_at", evidenceTime(input.evidenceAt) ?? new Date().toISOString());
   // What a move touches or a new go at it is a new thing to check.
   if (input.pages !== undefined || (input.stage !== undefined && input.stage !== "live" && input.stage !== "measured")) sets.push("cleared_at = NULL", "safe_changes = NULL", "link_counts = NULL");
   if (!sets.length) return;
   sets.push("updated_at = now()");
-  await executeQuery(`UPDATE seo_moves SET ${sets.join(", ")} WHERE id = ?`, [...params, moveId]);
+  // Only from the stage it was read in: it may have gone live, or been dropped, in the meantime.
+  const saved = await queryRows<DbRow>(`UPDATE seo_moves SET ${sets.join(", ")} WHERE id = ? AND stage = ? RETURNING id`, [...params, moveId, from]);
+  if (!saved.length) throw new DriveError(409, "This move just changed. Look at it again.");
 }
 
 /**
