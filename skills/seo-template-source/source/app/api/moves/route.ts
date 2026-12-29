@@ -3,7 +3,7 @@ import { callerIsPerson } from "@/lib/kylon/app-auth";
 import { createMove, type MoveInput } from "@/lib/seo/drive";
 
 /**
- * Propose a move toward the goal: { kind, title, why, evidence, targetQuestions, stage, locale,
+ * Propose a move toward the goal: { kind, title, why, evidence, ask, targetQuestions, stage, locale,
  * owner, lane, targetDomain, pasteText, pasteWhere }. A listing needs targetDomain and is screened (no competitors, no
  * platforms). 409 when the owner already has the site's waiting limit of moves waiting.
  */
