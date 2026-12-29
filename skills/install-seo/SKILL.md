@@ -45,6 +45,6 @@ When a team already runs SEO by hand (its own tracked questions, competitor list
 
 ## Rules
 
-- Never change the site or send anything outside Kylon without the person: moves wait under Your turn.
+- Never change the site or send anything outside Kylon without the person: moves wait under Your turn. A person can later turn on **Publish small fixes without asking** on the Strategy page. It is off at first; don't turn it on or press for it during setup.
 - Follow learned rules only for what they cover (`drive.rules`); everything else asks.
 - Never invent numbers: every figure comes from the App or the captured answers.

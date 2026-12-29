@@ -8,4 +8,4 @@ This App starts empty. An Agent in the Room follows the `install-seo` skill (in 
 
 The Monday check also reads which Google AI Overviews cite the site and up to three competitors, and checks the site's links. Every paid call is reserved against a cost cap per run ($2.00 at first; a person changes it on the Strategy page).
 
-Everything that changes the site or sends an email waits for a person: moves reach them under Your turn.
+Everything that changes the site or sends an email waits for a person: moves reach them under Your turn. The one exception is off until a person turns it on, on the Strategy page: links that go through a permanent redirect are replaced with the address they end at, without asking, and each page is watched for 7 days.

@@ -1,6 +1,6 @@
 "use client";
 
-import { DecisionItem, KIND_LABEL, STAGE_LABEL } from "@/components/move-card";
+import { DecisionItem, KIND_LABEL, STAGE_LABEL, WatchItem } from "@/components/move-card";
 import { WithState } from "@/components/seo-kit";
 import { useUndo } from "@/lib/seo/client";
 import type { SeoMove } from "@/lib/seo/types";
@@ -23,6 +23,7 @@ export default function SelfDriving() {
         const brand = s.site.brandNames[0] ?? s.site.domain;
         const started = Boolean(d.goal.startedAt);
         const waiting = d.moves.filter((m) => m.stage === "proposed" || m.stage === "your_turn");
+        const alerts = s.watch.filter((w) => w.moveId && w.status === "alert" && !w.decision);
         const live = d.moves.filter((m) => m.stage === "live");
         const runs = [...s.runs].reverse();
         const max = Math.max(1, d.goal.of ?? 0, ...runs.map((r) => r.buyerAnswers));
@@ -33,7 +34,7 @@ export default function SelfDriving() {
               <div>
                 <h1 className="text-xl font-semibold text-zinc-900">{s.site.domain}</h1>
                 <p className="mt-1 max-w-2xl text-sm text-zinc-500">
-                  Gets {brand} named when people ask AI apps and search engines. It drafts the pages, fixes and outreach; you publish and send.
+                  Gets {brand} named when people ask AI apps and search engines. It drafts the pages, fixes and outreach; you publish and send{s.site.autoPublishFixes ? ", except link fixes that change no wording" : ""}.
                 </p>
               </div>
               <span className="inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-white px-3 py-1 text-sm">
@@ -64,8 +65,8 @@ export default function SelfDriving() {
                 </div>
               </div>
               {[
-                ["Moves live", live.length, "watched 14 days each"],
-                ["Waiting for you", waiting.length, waiting[0] ? `oldest ${when(waiting[0].createdAt)}` : "nothing now"],
+                ["Moves live", live.length, "watched after they go out"],
+                ["Waiting for you", waiting.length + alerts.length, alerts.length ? `${alerts.length} to check` : waiting[0] ? `oldest ${when(waiting[0].createdAt)}` : "nothing now"],
                 ["Done by itself", d.doneByItselfWeek, "this week"],
                 ["You took over", d.tookOverPct == null ? "—" : `${d.tookOverPct}%`, d.tookOverPct == null ? "counts after a full week" : "of last week's decisions"],
               ].map(([label, value, note]) => (
@@ -121,9 +122,10 @@ export default function SelfDriving() {
                 </div>
               </section>
               <section>
-                <h2 className="mb-2 flex justify-between text-sm font-semibold text-zinc-900">Your turn · {waiting.length}<span className="font-normal text-zinc-500">oldest first</span></h2>
+                <h2 className="mb-2 flex justify-between text-sm font-semibold text-zinc-900">Your turn · {waiting.length + alerts.length}<span className="font-normal text-zinc-500">oldest first</span></h2>
                 <div className="rounded-xl border border-zinc-200 bg-white p-4">
-                  {waiting.length ? waiting.slice(0, 3).map((m) => <DecisionItem key={m.id} move={m} />) : <div className="text-sm text-zinc-500">Nothing needs you right now.</div>}
+                  {alerts.map((w) => <WatchItem key={w.id} watch={w} title={d.moves.find((m) => m.id === w.moveId)?.title ?? null} />)}
+                  {waiting.length ? waiting.slice(0, 3).map((m) => <DecisionItem key={m.id} move={m} />) : !alerts.length && <div className="text-sm text-zinc-500">Nothing needs you right now.</div>}
                   {waiting.length > 3 && <div className="mt-2 text-xs text-zinc-500">{waiting.length - 3} more on the Moves page.</div>}
                 </div>
               </section>
@@ -141,6 +143,7 @@ export default function SelfDriving() {
                       <div className="text-xs text-zinc-500">{a.detail ? `${a.detail} · ` : ""}{when(a.createdAt)}</div>
                     </div>
                   )) : <div className="text-sm text-zinc-500">Nothing yet.</div>}
+                  {undo.isError && <div className="mt-2 text-xs text-red-700">{undo.error.message}</div>}
                 </div>
               </section>
             </div>

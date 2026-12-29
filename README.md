@@ -12,7 +12,7 @@ Run a free live V3 SEO & AI visibility audit first (no sign-up): [kylon.io/use-c
 
 One-click workspace setup in Kylon: [app.kylon.io/launch/seo-geo-audit](https://app.kylon.io/launch/seo-geo-audit)
 
-This is the SEO system we built and run on `kylon.io` (8x non-brand Google Search Console clicks over 4 weeks, Nov 9 to Dec 6, 2026, linear scale, with non-brand queries driving clicks expanding from 9 to 51). People stay in charge of publishing: agents audit Search Console, group fixes into one daily rolling draft, and watch live pages for 14 days after release. A person clicks Publish once.
+This is the SEO system we built and run on `kylon.io` (8x non-brand Google Search Console clicks over 4 weeks, Nov 9 to Dec 6, 2026, linear scale, with non-brand queries driving clicks expanding from 9 to 51). People stay in charge of publishing, unless you let link fixes that change no wording go out on their own (off by default): agents audit Search Console, group fixes into one daily rolling draft, and watch live pages for 14 days after release. A person clicks Publish once.
 
 Nothing in this repository holds customer data, workspace IDs, or API keys. All fixtures and examples use synthetic `example.com` data.
 
@@ -23,7 +23,7 @@ Nothing in this repository holds customer data, workspace IDs, or API keys. All 
 </p>
 <p align="center"><sub>Demo data for a made-up company.</sub></p>
 
-The repo includes a Kylon App that runs the loop toward a goal you set, such as being named in 12 of 24 AI answers to buyer questions. Its front page shows each move from proposed to measured, what the agent plans next, and what is waiting for you. Agents draft pages, fixes and outreach emails. You publish and send.
+The repo includes a Kylon App that runs the loop toward a goal you set, such as being named in 12 of 24 AI answers to buyer questions. Its front page shows each move from proposed to measured, what the agent plans next, and what is waiting for you. Agents draft pages, fixes and outreach emails. You publish and send. On its Strategy page you can also let it publish link fixes that change no wording. It watches each of those pages for 7 days and asks you only if traffic drops or the page breaks.
 
 To install it in Kylon, run the [free audit](https://kylon.io/use-cases/seo-geo-audit) and click **Fix all in Kylon**. To build it from source, give your agent [skills/seo-template-source](skills/seo-template-source/). Either way, the [install-seo](skills/install-seo/SKILL.md) skill sets it up from your audit on one card.
 
@@ -63,6 +63,7 @@ To see what actually moves non-brand search instead of mixing everything togethe
 | [skills/seo-template-source](skills/seo-template-source/) | Source code of the Self-driving SEO App, with the steps to build it |
 | [scripts/weekly_scoreboard.py](scripts/weekly_scoreboard.py) | Parameterized Python script that filters brand queries, classifies Tracks 1/2/4, and computes 4-week non-brand multipliers from Search Console data |
 | [scripts/watch_guardrail.py](scripts/watch_guardrail.py) | 14-day post-publish live page verifier (HTTP 200, title, meta description, canonical, JSON-LD) and traffic regression detector |
+| [skills/self-driving-seo/scripts/recent_changes.py](skills/self-driving-seo/scripts/recent_changes.py) | Lists the pages that changed lately, from the sitemap, and says when those dates can't be trusted |
 | [automations](automations/) | Portable Automation templates for the daily rolling auto-fix draft and the weekly four-track scoreboard |
 | [tests/test_seo_engine.py](tests/test_seo_engine.py) | Runnable unit test suite covering brand filtering, linear curve math, track classification, and regression alerts |
 
@@ -134,7 +135,8 @@ Where the numbers go:
 ## Guardrails built in
 
 - **One daily rolling draft**: never opens multiple parallel auto-fix drafts for the same site.
-- **Human-gated publish**: agents build, verify, and preview; a person clicks Publish.
+- **Human-gated publish**: agents build, verify, and preview; a person clicks Publish. The one exception is off by default and only a person can turn it on: a link that goes through a permanent redirect may be replaced with the address it ends at. The App checks that nothing else changes, watches the page for 7 days, and offers Undo.
+- **No work on stale evidence**: the App refuses a page or fix proposal until the agent has recorded what recently changed on the site, and refuses one for a page that changed after the agent read it.
 - **No silent zeroes**: missing Search Console counts or incomplete post-publish traffic windows (accounting for Google's 2 to 3 day reporting lag) report `waiting_for_data` while live page checks keep running; confirmed zeros on a complete window still trigger rollback alerts, and failed fetches return `ok: false` with the error rather than writing `0`.
 - **Real user data before speed edits**: never defer analytics or ad pixels to chase synthetic lab scores without checking Chrome User Experience Report (CrUX) field metrics first.
 
@@ -144,6 +146,8 @@ Where the numbers go:
 | --- | --- | --- |
 | `scripts/weekly_scoreboard.py` | Unit tests in `tests/test_seo_engine.py` on synthetic `example.com` Search Console fixtures (brand regex filtering, linear week-over-week multipliers, Track 1/2/4 classification) + CLI smoke run. AI search numbers tested in `tests/test_ai_search.py` (property totals vs page rows, share, trend, partial and failed weeks, AI tracks, host filter, raw and empty API responses, failed or malformed sources, dates before 2026-05-18, and output without AI input matching the previous release) + live end-to-end run against a real Search Console domain property with `scope=generativeAi` | Pass on fixtures and live `scope=generativeAi` Search Console data |
 | `scripts/watch_guardrail.py` | Unit tests for HTML tag & JSON-LD syntax extraction (`<title>`, `<meta name="description">`, canonical, JSON-LD), missing/incomplete Search Console window handling (`waiting_for_data` vs confirmed-zero rollback alerts and `data_error`), and `--dry-run` CLI smoke run. AI traffic check tested for drops, missing counts, failed AI requests, window lag, and live end-to-end verification with real `scope=generativeAi` traffic | Pass on fixtures and live `scope=generativeAi` Search Console data |
+| `scripts/recent_changes.py` (in the skill) | Unit tests in `tests/test_recent_changes.py`: date formats, missing dates, build dates stamped on every page, sitemap indexes, an unreachable site | Pass |
+| Automatic link fixes in the App | Unit tests in `lib/seo/safe.test.ts` for what counts as a link-only change, redirects and the traffic comparison, plus an end-to-end run of the App (settings, clearing, publishing, alert, keep, undo, put back, refusals for agents) against a made-up site and a local Postgres-compatible database | Pass. Not yet run on a live site |
 | `automations/*.md` & `skills/self-driving-seo` | Adapted from the live Kylon production automations with all workspace IDs, domains, and keys parameterized | Template only (not executed live from this fresh repo) |
 
 ## Bring Antigravity CLI (`agy`) or your own coding agent

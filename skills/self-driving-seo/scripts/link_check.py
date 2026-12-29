@@ -103,6 +103,8 @@ class Check:
         self.pages = 0
         self.retried = set()
         self.robots = None
+        self.lastmod = {}  # sitemap page -> the date its sitemap gives, or None
+        self.sitemap_read = True  # False once any sitemap could not be read in full
 
     def internal(self, url):
         return bare(urlsplit(url).netloc) == self.host
@@ -137,20 +139,29 @@ class Check:
             done.add(url)
             _, status, _, body = self.follow(url)
             if status != 200:
+                self.sitemap_read = False
                 continue
             try:
                 if body[:2] == b"\x1f\x8b":
                     body = gzip.decompress(body)
                 if b"<!DOCTYPE" in body[:2000] or b"<!ENTITY" in body:
+                    self.sitemap_read = False
                     continue
                 tree = ET.fromstring(body)
             except (ET.ParseError, OSError, EOFError):
+                self.sitemap_read = False
                 continue
             locs = [e.text.strip() for e in tree.iter() if e.tag.endswith("}loc") or e.tag == "loc" if e.text]
             if tree.tag.endswith("sitemapindex"):
                 queue += locs
             else:
                 found += [u for u in map(clean, locs) if u and self.wanted(u)]
+                for entry in tree:
+                    values = {e.tag.rsplit("}", 1)[-1]: (e.text or "").strip() for e in entry}
+                    page = clean(values.get("loc", ""))
+                    if page and self.wanted(page):
+                        self.lastmod[page] = values.get("lastmod") or None
+        self.sitemap_read = self.sitemap_read and not queue
         return list(dict.fromkeys(found))
 
     def read(self, url):
@@ -170,7 +181,8 @@ class Check:
                 hrefs = []
         return url, status, location, hrefs
 
-    def run(self):
+    def start(self):
+        """Find the site's home and robots.txt, and list the pages its sitemaps name."""
         final, status, _, _ = self.follow(self.home)
         if status != 200:
             raise RuntimeError(f"{self.home} answered {status or 'nothing'}, so the site could not be checked.")
@@ -183,8 +195,10 @@ class Check:
             self.robots = urllib.robotparser.RobotFileParser()
             self.robots.parse(body.decode("utf-8", "replace").splitlines())
             declared = self.robots.site_maps() or []
-        listed = self.sitemap(declared)
+        return self.sitemap(declared)
 
+    def run(self):
+        listed = self.start()
         queue, queued = [], set()
 
         def add(url):
