@@ -2,7 +2,7 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { executeQuery, queryRows, type DbRow } from "@/lib/db";
-import { askToRevert, changesAreFresh, CHECK_FIRST, publishedByItself, recentChanges, sitePages, type SafeChange } from "./auto";
+import { askToRevert, changesAreFresh, CHECK_FIRST, isAutomatic, publishedByItself, recentChanges, sitePages, type SafeChange } from "./auto";
 import { cleanDomain, listingBlocker, type Relation } from "./screen";
 import { agentMayMove } from "./stages";
 import type { MoveKind, MoveStage, PublishVia, RuleProgress, SeoDrive, SeoMove, Who } from "./types";
@@ -27,7 +27,13 @@ export async function loadDrive(siteId: string, site: DbRow): Promise<SeoDrive> 
   const [moves, rules, activity, plan, decisions, activityWeek, changed] = await Promise.all([
     queryRows<DbRow>("SELECT * FROM seo_moves WHERE site_id = ? AND stage <> 'dropped' ORDER BY created_at", [siteId]),
     queryRows<DbRow>("SELECT * FROM seo_rules WHERE site_id = ? ORDER BY created_at DESC", [siteId]),
-    queryRows<DbRow>("SELECT * FROM seo_activity WHERE site_id = ? ORDER BY created_at DESC LIMIT 20", [siteId]),
+    // The latest, and every automatic fix still being watched, so its Undo stays in reach.
+    queryRows<DbRow>(
+      `SELECT a.*, w.watched FROM seo_activity a
+       CROSS JOIN LATERAL (SELECT a.undone_at IS NULL AND a.undo ->> 'moveId' IN (SELECT move_id FROM seo_watch_items WHERE site_id = a.site_id AND move_id IS NOT NULL AND status <> 'done') AS watched) w
+       WHERE a.site_id = ? AND (w.watched OR a.id IN (SELECT id FROM seo_activity WHERE site_id = ? ORDER BY created_at DESC LIMIT 20)) ORDER BY a.created_at DESC`,
+      [siteId, siteId],
+    ),
     queryRows<DbRow>("SELECT * FROM seo_plan WHERE site_id = ? ORDER BY position, created_at", [siteId]),
     queryRows<DbRow>("SELECT kind, decision, created_at FROM seo_decisions WHERE site_id = ? ORDER BY created_at DESC LIMIT 200", [siteId]),
     queryRows<DbRow>("SELECT count(*)::int AS n FROM seo_activity WHERE site_id = ? AND created_at > now() - interval '7 days' AND undone_at IS NULL", [siteId]),
@@ -53,7 +59,7 @@ export async function loadDrive(siteId: string, site: DbRow): Promise<SeoDrive> 
     moves: moves.map((r) => toMove(r, changed)),
     rules: rules.map((r) => ({ id: String(r.id), kind: String(r.kind), rule: String(r.rule), learnedBy: (r.learned_by as string) ?? null, status: String(r.status), createdAt: iso(r.created_at) ?? "" })),
     ruleProgress,
-    activity: activity.map((a) => ({ id: String(a.id), kind: String(a.kind), text: String(a.text), detail: (a.detail as string) ?? null, canUndo: a.undo != null && a.undone_at == null, undoneAt: iso(a.undone_at), createdAt: iso(a.created_at) ?? "" })),
+    activity: activity.map((a) => ({ id: String(a.id), kind: String(a.kind), text: String(a.text), detail: (a.detail as string) ?? null, canUndo: a.undo != null && a.undone_at == null, undoneAt: iso(a.undone_at), watched: a.watched === true, createdAt: iso(a.created_at) ?? "" })),
     plan: plan.map((p) => ({ id: String(p.id), atLabel: String(p.at_label), text: String(p.text) })),
     doneByItselfWeek: done,
     tookOverPct: fullWeek && weekDecisions + done > 0 ? Math.round((weekDecisions / (weekDecisions + done)) * 100) : null,
@@ -259,6 +265,11 @@ export async function updateMove(moveId: string, input: MoveInput, by: Who = "ag
   if (!m) throw new DriveError(404, "No such move.");
   const from = String(m.stage) as MoveStage;
   const to = input.stage ?? from;
+  if (isAutomatic(m) && (to !== from || input.pages !== undefined || input.result !== undefined)) {
+    // Its links are on the live site, so dropping it means putting them back.
+    if (by !== "agent" && to === "dropped" && (await askToRevert(moveId, "you"))) return;
+    throw new DriveError(409, "This fix went out by itself, so the App keeps its stage, pages and result. A person can undo it in the App.");
+  }
   if (by === "agent" && from === "drafting" && to === "live") return publishedByItself(m);
   if (by === "agent" && !agentMayMove(from, to))
     throw new DriveError(409, from === "proposed"
@@ -300,7 +311,7 @@ export async function updateMove(moveId: string, input: MoveInput, by: Who = "ag
   if (input.pages !== undefined) set("pages", JSON.stringify(sitePages(input.pages, String((await theSite()).domain))));
   if (input.evidenceAt !== undefined) set("evidence_at", evidenceTime(input.evidenceAt) ?? new Date().toISOString());
   // What a move touches or a new go at it is a new thing to check.
-  if (input.pages !== undefined || (input.stage !== undefined && input.stage !== "live" && input.stage !== "measured")) sets.push("cleared_at = NULL");
+  if (input.pages !== undefined || (input.stage !== undefined && input.stage !== "live" && input.stage !== "measured")) sets.push("cleared_at = NULL", "safe_changes = NULL", "link_counts = NULL");
   if (!sets.length) return;
   sets.push("updated_at = now()");
   await executeQuery(`UPDATE seo_moves SET ${sets.join(", ")} WHERE id = ?`, [...params, moveId]);
@@ -317,7 +328,7 @@ export async function decide(moveId: string, decision: "approved" | "not_now", b
   const stage = String(m.stage) as MoveStage;
   if (stage !== "proposed" && stage !== "your_turn") throw new DriveError(409, "This move isn't waiting for a decision.");
   const kind = `${stage === "proposed" ? "propose" : "publish"}:${m.kind}`;
-  await executeQuery("INSERT INTO seo_decisions (id, site_id, move_id, kind, decision, decided_by) VALUES (?, ?, ?, ?, ?, ?)", [id(), String(m.site_id), moveId, kind, decision, by]);
+  await executeQuery("INSERT INTO seo_decisions (id, site_id, move_id, kind, decision, decided_by, pages) VALUES (?, ?, ?, ?, ?, ?, ?::jsonb)", [id(), String(m.site_id), moveId, kind, decision, by, JSON.stringify(arr(m.pages))]);
   if (decision === "not_now") await updateMove(moveId, { stage: "dropped" }, "you");
   else await updateMove(moveId, { stage: stage === "proposed" ? "drafting" : "live" }, "you");
   if (decision === "approved" && LEARNABLE[kind]) {
@@ -338,9 +349,11 @@ export async function undoActivity(activityId: string, by: string) {
   if (!a) throw new DriveError(404, "No such entry.");
   if (a.undone_at) return;
   const undo = (typeof a.undo === "string" ? JSON.parse(a.undo) : a.undo) as { moveId?: string; revert?: boolean } | null;
-  if (undo?.moveId && undo.revert) {
+  const [undone] = undo?.moveId ? await queryRows<DbRow>("SELECT * FROM seo_moves WHERE id = ?", [undo.moveId]) : [];
+  const live = Boolean(undo?.moveId && (undo.revert || (undone && isAutomatic(undone))));
+  if (undo?.moveId && live) {
     // Already on the live site: the old links go back first, and then the move is dropped.
-    if (!(await askToRevert(undo.moveId, by))) throw new DriveError(409, "This page changed again since, or was already put back. Ask the agent to restore the old link.");
+    if (!(await askToRevert(undo.moveId, by))) throw new DriveError(409, "This page changed again since, or is already being put back. Ask the agent to restore the old link.");
   } else if (undo?.moveId) {
     // The move may be gone (or the id was wrong when the entry was logged); still undo the entry.
     try {
@@ -350,7 +363,8 @@ export async function undoActivity(activityId: string, by: string) {
     }
   }
   await executeQuery("UPDATE seo_activity SET undone_at = now(), updated_at = now() WHERE id = ?", [activityId]);
-  await executeQuery("INSERT INTO seo_decisions (id, site_id, kind, decision, decided_by) VALUES (?, ?, ?, 'undone', ?)", [id(), String(a.site_id), String(a.kind), by]);
+  // askToRevert already kept that answer.
+  if (!live) await executeQuery("INSERT INTO seo_decisions (id, site_id, move_id, kind, decision, decided_by, pages) VALUES (?, ?, ?, ?, 'undone', ?, ?::jsonb)", [id(), String(a.site_id), undone ? String(undone.id) : null, String(a.kind), by, JSON.stringify(undone?.kind === "fix" ? arr(undone.pages) : [])]);
   await executeQuery("UPDATE seo_rules SET status = 'dropped', updated_at = now() WHERE site_id = ? AND kind = ?", [String(a.site_id), String(a.kind)]);
 }
 
@@ -375,7 +389,10 @@ export const PUBLISH_VIA: PublishVia[] = ["github", "cms", "manual", "kylon_app"
  * change goes out as a draft of that App that a person publishes.
  */
 export async function startDriving(input: { goalTarget?: number; goalOf?: number; goalDate?: string; brandNames?: string[]; publishVia?: string; publishTarget?: string; goal?: string }, caller: string, by: Who) {
-  const sid = await siteId();
+  const site = await theSite();
+  const sid = String(site.id);
+  if (by === "agent" && site.auto_publish_fixes && ((input.publishVia != null && input.publishVia !== site.publish_via) || (input.publishTarget != null && (input.publishTarget.trim() || null) !== (site.publish_target ?? null))))
+    throw new DriveError(403, "Fixes go out without asking here, so only a person changes how the site publishes, on the Strategy page.");
   if (input.publishVia != null && !PUBLISH_VIA.includes(input.publishVia as PublishVia))
     throw new DriveError(400, `publishVia must be one of ${PUBLISH_VIA.join(", ")}.`);
   if (input.publishVia === "kylon_app" && !input.publishTarget?.trim())

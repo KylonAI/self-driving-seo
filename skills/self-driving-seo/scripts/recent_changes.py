@@ -21,22 +21,23 @@ MAX_CHANGES = 2000
 
 
 def when(value, now):
-    """A sitemap date as a time, or None. A date without a time counts to the end of that day."""
+    """A sitemap date as a time, or None. A date without a time is the start of that day, so it reads
+    the same on every run and never looks newer than a page read later that day."""
     value = (value or "").strip()
     try:
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
             day = datetime.strptime(value, "%Y-%m-%d").date()
             if day > now.date() + timedelta(days=1):
                 return None
-            return min(datetime.combine(day, time(23, 59, 59), timezone.utc), now)
+            return min(datetime.combine(day, time(), timezone.utc), now)
         value = re.sub(r"\.\d+", "", value)
         at = datetime.fromisoformat(value[:-1] + "+00:00" if value[-1:] in "Zz" and value else value)
-        at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
-    except ValueError:
+        at = (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+    except (ValueError, OverflowError):
         return None
     if at > now + timedelta(days=1):
         return None
-    return min(at.astimezone(timezone.utc), now)
+    return min(at, now)
 
 
 def recent(lastmod, complete, days, now):

@@ -24,12 +24,12 @@ class RecentChangesTest(unittest.TestCase):
         self.assertIsNone(got["note"])
         self.assertEqual([(c["page"], c["changedAt"]) for c in got["changes"]], [("https://a.test/", "2026-12-14T02:00:00Z"), ("https://a.test/b", "2026-12-09T08:00:00Z")])
 
-    def test_a_bare_date_counts_to_the_end_of_that_day_but_never_ahead_of_now(self):
+    def test_a_bare_date_is_the_start_of_that_day_on_every_run(self):
         got = recent({"https://a.test/x": "2026-12-14", "https://a.test/y": "2026-12-15"})
-        self.assertEqual([c["changedAt"] for c in got["changes"]], ["2026-12-15T09:00:00Z", "2026-12-14T23:59:59Z"])
+        self.assertEqual([c["changedAt"] for c in got["changes"]], ["2026-12-15T00:00:00Z", "2026-12-14T00:00:00Z"])
 
     def test_missing_or_broken_dates_are_not_reliable(self):
-        for bad in (None, "", "yesterday", "2026-12", "2027-03-01"):
+        for bad in (None, "", "yesterday", "2026-12", "2027-03-01", "0001-01-01T00:00:00+08:00"):
             got = recent({"https://a.test/": "2026-12-01", "https://a.test/b": bad})
             self.assertFalse(got["reliable"], bad)
             self.assertIn("1 of 2 pages", got["note"])

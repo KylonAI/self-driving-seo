@@ -117,7 +117,7 @@ export async function saveWatch(input: { page?: string; publishedAt?: string; li
   const published = input.publishedAt && !Number.isNaN(Date.parse(input.publishedAt)) ? new Date(input.publishedAt).toISOString() : null;
   const live = str(input.liveCheck, 32);
   // A person published this page again after an automatic fix: from here it is an ordinary watch.
-  if (auto) await executeQuery("UPDATE seo_watch_items SET move_id = NULL, days = 14, decision = NULL, decided_by = NULL, traffic_note = NULL, status = 'watching', page = ? WHERE id = ?", [page, String(auto.id)]);
+  if (auto) await executeQuery("UPDATE seo_watch_items SET move_id = NULL, days = 14, decision = NULL, decided_by = NULL, alert_kind = NULL, kept = '[]'::jsonb, traffic_note = NULL, status = 'watching', page = ? WHERE id = ?", [page, String(auto.id)]);
   const [row] = await queryRows<DbRow>(
     `UPDATE seo_watch_items SET live_check = COALESCE(?::text, live_check), traffic_note = COALESCE(?::text, traffic_note), status = COALESCE(?::text, status),
        published_at = COALESCE(?::timestamptz, published_at), updated_at = now() WHERE site_id = ?::text AND page = ?::text RETURNING id`,

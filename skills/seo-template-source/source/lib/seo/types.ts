@@ -138,7 +138,7 @@ export interface SeoMove {
   updatedAt: string;
 }
 export interface SeoRule { id: string; kind: string; rule: string; learnedBy: string | null; status: string; createdAt: string }
-export interface SeoActivity { id: string; kind: string; text: string; detail: string | null; canUndo: boolean; undoneAt: string | null; createdAt: string }
+export interface SeoActivity { id: string; kind: string; text: string; detail: string | null; canUndo: boolean; undoneAt: string | null; watched: boolean; createdAt: string }
 export interface SeoPlanItem { id: string; atLabel: string; text: string }
 export interface RuleProgress { kind: string; label: string; streak: number }
 export type PublishVia = "github" | "cms" | "manual" | "kylon_app";

@@ -1,6 +1,6 @@
 # Fixes that go out without asking
 
-Off until a person turns on **Publish small fixes without asking** on the Strategy page (`site.autoPublishFixes` in `GET /api/seo`). It covers one thing: a link on the site that goes through a permanent redirect now points straight to where it ends. New pages, titles, copy, structured data, broken links and links to other sites still wait for a person. `app` below means calling the Self-driving SEO App's API.
+Off until a person turns on **Publish small fixes without asking** on the Strategy page (`site.autoPublishFixes` in `GET /api/seo`). It covers one thing: a link from one page of the site to another that goes through a permanent redirect now points straight to where it ends. Old address, new address and every step between have to be on the site's own domain, with or without `www`. New pages, titles, copy, structured data, broken links and links to other sites or subdomains still wait for a person. `app` below means calling the Self-driving SEO App's API.
 
 The daily drive works in this order. Steps 1 to 3 run even when the setting is off; skip step 4 then.
 
@@ -15,7 +15,7 @@ The Monday plan does this too, before it proposes anything. The App refuses a pa
 
 ## 2. Put back what a person took back
 
-For each `watch` row with `decision: "revert"`: take its move's `safeChanges`, restore each `before` where the `after` is now, publish only that, check that the live page has the old link again, then `POST /api/watch { "page", "reverted": true }`. If the line has changed since, don't overwrite it: tell the person what is there now.
+For each `watch` row with `decision: "revert"`: take its move's `safeChanges`, restore each `before` where the `after` is now, publish only that, then `POST /api/watch { "page", "reverted": true }`. The App reads the live page and answers 409 until the old link is back; wait for the site's cache and send it again. If the line has changed since, don't overwrite it: tell the person what is there now. They can settle the page in the App with **Leave it as it is**; you can't.
 
 ## 3. Read the watched pages
 
@@ -23,7 +23,7 @@ For each `watch` row with a `moveId` that isn't `done`:
 
 1. Open the live page: 200, title, description and canonical in place, the new links there. That is `pageOk`. Say what is wrong in `liveCheck` (up to 32 characters). If you couldn't reach the page from here, try again later in the run; don't send `false` for your own network problem.
 2. Read the page's Search Console clicks and impressions by day, final data only, from three weeks before publishing to the newest final day. Send every day Google returned in `daily`, and the range you asked for as `dataFrom` and `dataThrough`. A day missing inside that range counts as zero, so never send a range you didn't read. If the request failed or Search Console isn't connected, leave all three out.
-3. `POST /api/watch { "page", "pageOk", "liveCheck", "daily", "dataFrom", "dataThrough" }`. The App compares the days since publishing with the same weekdays in the two weeks before, once three full days are in and the page had enough traffic to compare.
+3. `POST /api/watch { "page", "pageOk", "liveCheck", "daily", "dataFrom", "dataThrough" }`. The App compares the days since publishing with the same weekdays in the two weeks before, once three full days are in and the page had enough traffic to compare. A fall counts from 25%, and only when it is larger than the ups and downs normal for that much traffic.
 4. Only when the answer has `newAlert: true`, send one card in the Room to the person who turned the setting on (`site.autoPublishBy`): the page, the App's `note`, and a link to the App, where Revert and Keep watching wait under Your turn. Only a person can answer there; never answer for them. Say nothing about pages that are fine.
 
 ## 4. Clear and publish
@@ -31,9 +31,9 @@ For each `watch` row with a `moveId` that isn't `done`:
 Only when `site.autoPublishFixes` is `true`, for fix moves in `proposed` or `drafting` whose whole change is link addresses. Search the site's source for the old address first; a link in a shared menu or footer changes every page, so leave that one to a person.
 
 1. `POST /api/moves/<id>/auto-publish { "changes": [{ "page", "before", "after" }] }` with the source lines as they are and as they will be.
-2. **Any refusal means a person publishes it.** Leave a proposed move where it is, or put a drafted one in the rolling draft. Never reword the request, split a fix or change the source lines to get it through.
+2. **Any refusal means a person publishes it.** Leave a proposed move where it is, or put a drafted one in the rolling draft. Never reword the request, split a fix or change the source lines to get it through. For a link in an object, `{ label, href }`, send the whole object. A page where a person said **Not now** to a fix, or took one back, always needs a person.
 3. **Cleared**: make exactly those changes in their own pull request or draft, separate from the rolling draft and holding nothing else. Compare its full diff with `changes` line by line. Run the site's own checks.
 4. Publish it. If the platform or the repository asks a person to approve, that is their rule and this setting doesn't change it: set the move to `your_turn` with the link.
-5. When it is live: `PATCH /api/moves/<id> { "stage": "live" }`. The App reads the live pages itself, starts the 7-day watch and logs the fix with Undo. On a 409, wait a few minutes for the site's cache and send it again. If it still isn't live after that, put your change back and tell the person.
+5. When it is live: `PATCH /api/moves/<id> { "stage": "live" }`. The App counts the links on the live pages itself: fewer old ones and more new ones than when it cleared the fix. Then it starts the 7-day watch and logs the fix with Undo. If the answer has `newAlert: true`, the fix went live too late or after the setting was turned off: send the card from step 3.4. On a 409, wait a few minutes for the site's cache and send it again. If it still isn't live after that, put your change back and tell the person. From then on the App keeps the move's stage, pages and result; the Monday check doesn't measure it.
 
 While any automatic fix waits for a decision or is being put back, the App clears nothing new.

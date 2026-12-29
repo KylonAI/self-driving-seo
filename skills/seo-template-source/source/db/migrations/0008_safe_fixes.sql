@@ -15,12 +15,20 @@ ALTER TABLE seo_moves ADD COLUMN evidence_at TIMESTAMPTZ NULL;
 ALTER TABLE seo_moves ADD COLUMN safe_changes JSONB NULL;
 ALTER TABLE seo_moves ADD COLUMN cleared_at TIMESTAMPTZ NULL;
 ALTER TABLE seo_moves ADD COLUMN reverted_at TIMESTAMPTZ NULL;
+-- How often each old and new address was linked on each page, when cleared and then when live.
+ALTER TABLE seo_moves ADD COLUMN link_counts JSONB NULL;
+
+-- The pages a person's answer was about, kept as they were then.
+ALTER TABLE seo_decisions ADD COLUMN pages JSONB NOT NULL DEFAULT '[]'::jsonb;
 
 -- A watched page with a move_id was published without asking: the App works out its status.
 ALTER TABLE seo_watch_items ADD COLUMN move_id VARCHAR(64) NULL REFERENCES seo_moves(id) ON DELETE SET NULL;
 ALTER TABLE seo_watch_items ADD COLUMN days INTEGER NOT NULL DEFAULT 14 CHECK (days BETWEEN 1 AND 90);
 ALTER TABLE seo_watch_items ADD COLUMN decision VARCHAR(16) NULL CHECK (decision IN ('keep','revert','reverted'));
 ALTER TABLE seo_watch_items ADD COLUMN decided_by VARCHAR(255) NULL;
+-- What an alert is about, and what a person already chose to keep.
+ALTER TABLE seo_watch_items ADD COLUMN alert_kind VARCHAR(16) NULL CHECK (alert_kind IN ('page','traffic','late'));
+ALTER TABLE seo_watch_items ADD COLUMN kept JSONB NOT NULL DEFAULT '[]'::jsonb;
 CREATE INDEX seo_watch_items_move ON seo_watch_items (move_id) WHERE move_id IS NOT NULL;
 
 CREATE TABLE seo_site_changes (

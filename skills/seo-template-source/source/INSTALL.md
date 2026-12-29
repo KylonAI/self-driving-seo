@@ -8,4 +8,8 @@ This App starts empty. An Agent in the Room follows the `install-seo` skill (in 
 
 The Monday check also reads which Google AI Overviews cite the site and up to three competitors, and checks the site's links. Every paid call is reserved against a cost cap per run ($2.00 at first; a person changes it on the Strategy page).
 
-Everything that changes the site or sends an email waits for a person: moves reach them under Your turn. The one exception is off until a person turns it on, on the Strategy page: links that go through a permanent redirect are replaced with the address they end at, without asking, and each page is watched for 7 days.
+Everything that changes the site or sends an email waits for a person: moves reach them under Your turn. The one exception is off until a person turns it on, on the Strategy page: links between pages of the site that go through a permanent redirect are replaced with the address they end at, without asking, and each page is watched for 7 days.
+
+## Updating an App installed before 1.3.0
+
+Migration `0008_safe_fixes.sql` runs with the update; publishing without asking stays off. Automations keep the message they were created with, so also give the Monday plan and the daily drive their new messages (`seo-plan` and `seo-drive` in the App's Automation templates). Until then, page and fix moves they propose are refused with 409, because this version first asks what recently changed on the site.

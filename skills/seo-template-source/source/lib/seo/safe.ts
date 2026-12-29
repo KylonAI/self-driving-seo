@@ -8,11 +8,25 @@ export interface LinkSwap { from: string; to: string }
 type Differ = { ok: true; swaps: LinkSwap[] } | { ok: false; reason: string };
 
 const ASK = "Ask a person to publish it.";
-const HREF = /(?<![\w:-])(href["']?\s*[=:]\s*\{?\s*)(["'`])([^"'`]*)\2/gi;
+const HREF = /(?<![\w:-])(href["']?\s*[=:]\s*\{?\s*)(["'])([^"']*)\2/gi;
 const MD_LINK = /\]\(([^()\s]*(?:\([^()\s]*\)[^()\s]*)*)/g;
 const MD_REF = /^( {0,3}\[(?!\^)[^\]\n]+\]:[ \t]*)(\S+)/gm;
-/** Tags search engines read, and code samples, where an address is the visible text. */
-const NOT_A_PLAIN_LINK = /<link[\s>]|<LINK[\s>]|<base[\s>]|canonical|hreflang|http-equiv|\brel["']?\s*:|```|<pre[\s>]|<code[\s>]/;
+/**
+ * What search engines read as data, and code samples, where an address is the visible text. A
+ * backtick is one too: it opens a code sample in Markdown and a computed value in code.
+ */
+const NOT_A_PLAIN_LINK = [
+  /`|~~~|<!--/,
+  /<link[\s>]|<LINK[\s>]/, // <Link> is an ordinary link in React
+  /<\/?(base|meta|script|style|pre|samp|kbd|textarea|template|xmp|iframe|object|embed|head|snippet|terminal|syntaxhighlighter|[\w.]*code[\w.]*)\b/i,
+  /canonical|hreflang|http-equiv|ld\+json|["']@(context|type|id|graph)["']/i,
+  /\b(itemprop|itemscope|itemtype|itemid|property|typeof|vocab|resource|about)\s*=/i,
+];
+const REL = /\brel["']?\s*[=:]\s*\{?\s*(?:["']([^"']*)["'])?/gi;
+const PLAIN_REL = /^(noopener|noreferrer|nofollow|ugc|sponsored|external)$/i;
+const A_FILE = /\.(png|jpe?g|gif|webp|avif|svg|ico|mp4|webm|mov|mp3|css|m?js)$/i;
+
+const isPlain = (text: string) => !NOT_A_PLAIN_LINK.some((r) => r.test(text)) && [...text.matchAll(REL)].every((m) => m[1] !== undefined && m[1].split(/\s+/).filter(Boolean).every((v) => PLAIN_REL.test(v)));
 
 interface Target { start: number; end: number; value: string }
 
@@ -22,15 +36,15 @@ function targets(text: string): Target[] {
   for (const m of text.matchAll(HREF)) {
     if (/=\s*\{?\s*$/.test(m[1])) {
       const tag = [...text.slice(0, m.index).matchAll(/<([A-Za-z][\w.]*)/g)].at(-1);
-      if (!tag || /^(link|base|image|use)$/.test(tag[1])) continue;
+      if (!tag || !/^(a|A|[A-Z][a-z][\w.]*)$/.test(tag[1]) || /image|head|script|meta|seo/i.test(tag[1])) continue;
       // Past the end of that tag, href="…" is text people read.
       if (/>/.test(text.slice(tag.index, m.index).replace(/=>|"[^"]*"|'[^']*'/g, ""))) continue;
-    }
+    } else if (!isProperty(text.slice(0, m.index), text.slice(m.index + m[0].length))) continue;
     const start = m.index + m[1].length + 1;
     found.push({ start, end: start + m[3].length, value: m[3] });
   }
   for (const m of text.matchAll(MD_LINK)) {
-    if (!/[\s)]/.test(text[m.index + m[0].length] ?? "") || isImage(text, m.index)) continue;
+    if (!/[\s)]/.test(text[m.index + m[0].length] ?? "") || isImage(text, m.index) || indented(text, m.index)) continue;
     found.push({ start: m.index + 2, end: m.index + 2 + m[1].length, value: m[1] });
   }
   for (const m of text.matchAll(MD_REF)) {
@@ -38,6 +52,19 @@ function targets(text: string): Target[] {
     found.push({ start, end: start + m[2].length, value: m[2] });
   }
   return found.sort((a, b) => a.start - b.start);
+}
+
+/** Four spaces in, a line of Markdown is a code sample. */
+const indented = (text: string, at: number) => /^( {4}| *\t)/.test(text.slice(text.lastIndexOf("\n", at) + 1));
+
+/** Whether href: "…" sits among the properties of an object, { label: "Guide", href: "…" }, and not in text. */
+function isProperty(before: string, after: string) {
+  const bare = before.replace(/"[^"\n]*"|'[^'\n]*'/g, '""');
+  const open = bare.lastIndexOf("{");
+  return open >= 0
+    && /(^|[[(,=:]|=>|\breturn)\s*$/.test(bare.slice(0, open))
+    && /^\s*(["\w$-]+\s*:\s*[^:{}<>]*,\s*)*["']?$/.test(bare.slice(open + 1))
+    && /^\s*[,}]/.test(after);
 }
 
 /** Whether the "]" at this place closes a Markdown image, whose address is what people see. */
@@ -60,6 +87,7 @@ function skeleton(text: string, at: Target[]) {
   return out + text.slice(from);
 }
 
+const decoded = (v: string) => v.replace(/&(amp|#38|#x26);/gi, "&");
 const isAddress = (v: string) => /^https?:\/\/[^\s{}$<>"'`\\]+$/i.test(v) || /^\/(?![/\\])[^\s{}$<>"'`\\]*$/.test(v);
 
 /** The link addresses that change between two snippets, or why this isn't only a link change. */
@@ -67,7 +95,7 @@ export function onlyLinksDiffer(before: string, after: string): Differ {
   if (!before.trim() || !after.trim()) return { ok: false, reason: "Send the text before and after the change." };
   if (before.includes("\u0000") || after.includes("\u0000")) return { ok: false, reason: "Send plain text." };
   if (before === after) return { ok: false, reason: "Nothing changes here." };
-  if (NOT_A_PLAIN_LINK.test(before) || NOT_A_PLAIN_LINK.test(after))
+  if (!isPlain(before) || !isPlain(after))
     return { ok: false, reason: `This touches a tag search engines read or a code sample, not a plain link. ${ASK}` };
   const a = targets(before);
   const b = targets(after);
@@ -77,17 +105,21 @@ export function onlyLinksDiffer(before: string, after: string): Differ {
   for (let i = 0; i < a.length; i++) {
     if (a[i].value === b[i].value) continue;
     if (!isAddress(a[i].value) || !isAddress(b[i].value)) return { ok: false, reason: `Only full web addresses and paths like /pricing can change without asking. ${ASK}` };
-    if (!swaps.some((s) => s.from === a[i].value && s.to === b[i].value)) swaps.push({ from: a[i].value, to: b[i].value });
+    const [from, to] = [decoded(a[i].value), decoded(b[i].value)];
+    if ([from, to].some((v) => A_FILE.test(v.replace(/[?#].*$/, "")))) return { ok: false, reason: `This is the address of an image or another file, not of a page. ${ASK}` };
+    if (!swaps.some((s) => s.from === from && s.to === to)) swaps.push({ from, to });
   }
   return swaps.length ? { ok: true, swaps } : { ok: false, reason: "Nothing changes here." };
 }
 
-/** The addresses a page's HTML links to, resolved against the page. */
-export function linksOn(html: string, page: string): Set<string> {
-  const out = new Set<string>();
-  for (const m of html.matchAll(/<a\b[^>]*?\shref\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
+/** The addresses a page's HTML links to, resolved against the page, and how many times each. */
+export function linksOn(html: string, page: string): Map<string, number> {
+  const out = new Map<string, number>();
+  const shown = html.replace(/<!--[\s\S]*?-->|<(script|style|template|noscript)\b[\s\S]*?<\/\1\s*>/gi, "");
+  for (const m of shown.matchAll(/<a\b[^>]*?\shref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi)) {
     try {
-      out.add(new URL((m[1] ?? m[2]).replace(/&amp;/g, "&").trim(), page).toString());
+      const url = new URL(decoded(m[1] ?? m[2] ?? m[3]).trim(), page).toString();
+      out.set(url, (out.get(url) ?? 0) + 1);
     } catch {
       /* not an address */
     }
@@ -95,12 +127,18 @@ export function linksOn(html: string, page: string): Set<string> {
   return out;
 }
 
+const bare = (host: string) => host.toLowerCase().replace(/^www\./, "");
+
+/** Whether an address is on this domain itself, with or without www. A subdomain is another site. */
+export const onSite = (u: URL, domain: string) => /^https?:$/.test(u.protocol) && bare(u.hostname) === bare(domain);
+
 /** One name per page, however it was written: full address or path, with or without a trailing slash. */
 export function pagePath(page: string, domain: string): string | null {
   try {
-    const u = new URL(page.trim(), `https://${domain}/`);
-    const bare = (h: string) => h.toLowerCase().replace(/^www\./, "");
-    if (!/^https?:$/.test(u.protocol) || bare(u.hostname) !== bare(domain)) return null;
+    const p = page.trim();
+    // example.com/a without https:// is that page, not a folder called example.com.
+    const u = new URL(p.startsWith("/") || /^https?:/i.test(p) ? p : `https://${p}`, `https://${domain}/`);
+    if (!onSite(u, domain)) return null;
     return u.pathname.replace(/\/+$/, "") || "/";
   } catch {
     return null;
@@ -109,17 +147,18 @@ export function pagePath(page: string, domain: string): string | null {
 
 export interface Hop { url: string; status: number; location: string | null }
 
-const HOME = /^\/([a-z]{2}(-[a-z]{2})?\/?)?$/i;
-const host = (u: URL) => u.hostname.toLowerCase().replace(/^www\./, "");
-const sameSite = (a: URL, b: URL) => host(a) === host(b) || host(a).endsWith(`.${host(b)}`) || host(b).endsWith(`.${host(a)}`);
+const HOME = /^\/([a-z]{2}(-[a-z]{2,4}){0,2}\/?)?((index|home|default)(\.\w+)?\/?)?$/i;
 
 /**
  * Whether the old address says, by a permanent redirect, that the new one replaces it. trail is
- * every answer from the old address on. Null when it does; otherwise why a person has to decide.
+ * every answer from the old address on. Every step has to stay on the site's own domain. Null when
+ * it does; otherwise why a person has to decide.
  */
-export function redirectBlocker(from: string, to: string, trail: Hop[]): string | null {
+export function redirectBlocker(from: string, to: string, trail: Hop[], domain: string): string | null {
   const [a, b] = [new URL(from), new URL(to)];
   const last = trail.at(-1);
+  if (!onSite(a, domain) || !onSite(b, domain)) return `Only links between pages of ${domain} change without asking. ${ASK}`;
+  if (trail.some((h) => !onSite(new URL(h.url), domain) || (h.location && !onSite(new URL(h.location, h.url), domain)))) return `${from} now leads to another site. ${ASK}`;
   if (!last) return `${from} couldn't be read. ${ASK}`;
   if (b.protocol !== "https:") return `The new address must start with https. ${ASK}`;
   if (trail.length === 1) return `${from} answers ${last.status} and doesn't redirect, so where it should point is a choice. ${ASK}`;
@@ -131,7 +170,6 @@ export function redirectBlocker(from: string, to: string, trail: Hop[]): string 
   const end = new URL(last.url);
   end.hash = hash;
   if (end.toString() !== b.toString()) return `${from} leads to ${end}, not to ${to}. ${ASK}`;
-  if (!sameSite(a, b)) return `${from} now leads to another site. ${ASK}`;
   if (!HOME.test(a.pathname) && HOME.test(b.pathname)) return `${from} now leads to a homepage, so the page it was is probably gone. ${ASK}`;
   return null;
 }
@@ -148,6 +186,11 @@ const drop = (now: number, was: number) => Math.round((1 - now / was) * 100);
 /** 25% down, counted only where the page usually gets enough to compare. */
 export const DROP = 0.25;
 const ENOUGH = { clicks: 10, impressions: 100 };
+/** How much a page's numbers swing by themselves, against pure chance: impressions far more than clicks. */
+const SWING = { clicks: 1.5, impressions: 6 };
+
+/** Whether a fall is more than the usual ups and downs of numbers this small. was is a two-week average. */
+const isReal = (now: number, was: number, swing: number) => was - now >= 3 * Math.sqrt(1.5 * was * swing);
 
 /**
  * Compares each full day since publishing with the same weekdays of the two weeks before it. The
@@ -182,11 +225,14 @@ export function judgeWatch(x: { publishedAt: string; days: number; now: string; 
   const full = n >= x.days;
   if (n < 3 && !late) return { status: "watching", note: `${n} of ${x.days} full days of search numbers so far.` };
   const compared = (["clicks", "impressions"] as const).filter((k) => usual[k] >= ENOUGH[k]);
-  const down = compared.filter((k) => sum[k] <= usual[k] * (1 - DROP));
-  if (n >= 3 && down.length && !x.keep)
+  const lower = compared.filter((k) => sum[k] <= usual[k] * (1 - DROP));
+  const down = lower.filter((k) => isReal(sum[k], usual[k], SWING[k]));
+  if (n < 3) return { status: "done", note: `Search Console had only ${n} full days after publishing, too few to compare.` };
+  if (down.length && !x.keep)
     return { status: "alert", note: `${down.map((k) => `${k === "clicks" ? "Clicks" : "Impressions"} down ${drop(sum[k], usual[k])}% (${sum[k]}, usually ${Math.round(usual[k])})`).join("; ")} over ${n} days.` };
-  if (!full && !late) return { status: "watching", note: `${n} of ${x.days} full days: ${compared.length ? "no drop so far" : "too little search traffic to compare so far"}.` };
+  if (!full && !late) return { status: "watching", note: `${n} of ${x.days} full days: ${lower.length ? "a little lower, within the usual ups and downs" : compared.length ? "no drop so far" : "too little search traffic to compare so far"}.` };
   if (!compared.length) return { status: "done", note: `Too little search traffic to compare over ${n} days: ${sum.clicks} clicks, ${sum.impressions} impressions.` };
   if (down.length) return { status: "done", note: `Traffic was down over ${n} days; a person chose to keep the change.` };
+  if (lower.length) return { status: "done", note: `${lower.map((k) => `${sum[k]} ${k}, usually ${Math.round(usual[k])}`).join("; ")} over ${n} days: lower, but within the usual ups and downs of a page this small.` };
   return { status: "done", note: `No drop over ${n} days: ${compared.map((k) => `${sum[k]} ${k}, usually ${Math.round(usual[k])}`).join("; ")}.` };
 }

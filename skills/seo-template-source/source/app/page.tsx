@@ -23,7 +23,8 @@ export default function SelfDriving() {
         const brand = s.site.brandNames[0] ?? s.site.domain;
         const started = Boolean(d.goal.startedAt);
         const waiting = d.moves.filter((m) => m.stage === "proposed" || m.stage === "your_turn");
-        const alerts = s.watch.filter((w) => w.moveId && w.status === "alert" && !w.decision);
+        const flagged = s.watch.filter((w) => w.moveId && w.status === "alert");
+        const alerts = flagged.filter((w) => w.decision !== "revert");
         const live = d.moves.filter((m) => m.stage === "live");
         const runs = [...s.runs].reverse();
         const max = Math.max(1, d.goal.of ?? 0, ...runs.map((r) => r.buyerAnswers));
@@ -124,15 +125,15 @@ export default function SelfDriving() {
               <section>
                 <h2 className="mb-2 flex justify-between text-sm font-semibold text-zinc-900">Your turn · {waiting.length + alerts.length}<span className="font-normal text-zinc-500">oldest first</span></h2>
                 <div className="rounded-xl border border-zinc-200 bg-white p-4">
-                  {alerts.map((w) => <WatchItem key={w.id} watch={w} title={d.moves.find((m) => m.id === w.moveId)?.title ?? null} />)}
-                  {waiting.length ? waiting.slice(0, 3).map((m) => <DecisionItem key={m.id} move={m} />) : !alerts.length && <div className="text-sm text-zinc-500">Nothing needs you right now.</div>}
+                  {flagged.map((w) => <WatchItem key={w.id} watch={w} title={d.moves.find((m) => m.id === w.moveId)?.title ?? null} />)}
+                  {waiting.length ? waiting.slice(0, 3).map((m) => <DecisionItem key={m.id} move={m} />) : !flagged.length && <div className="text-sm text-zinc-500">Nothing needs you right now.</div>}
                   {waiting.length > 3 && <div className="mt-2 text-xs text-zinc-500">{waiting.length - 3} more on the Moves page.</div>}
                 </div>
               </section>
               <section>
                 <h2 className="mb-2 flex justify-between text-sm font-semibold text-zinc-900">Done by itself<span className="font-normal text-zinc-500">latest first</span></h2>
                 <div className="rounded-xl border border-zinc-200 bg-white p-4">
-                  {d.activity.length ? d.activity.slice(0, 6).map((a) => (
+                  {d.activity.length ? d.activity.filter((a, i) => i < 6 || a.watched).map((a) => (
                     <div key={a.id} className={cn("border-t border-zinc-100 py-2.5 text-sm first:border-0 first:pt-0 last:pb-0", a.undoneAt && "text-zinc-400 line-through")}>
                       {a.canUndo && (
                         <button type="button" className="float-right text-xs text-zinc-500 underline" onClick={() => undo.mutate({ activityId: a.id })}>

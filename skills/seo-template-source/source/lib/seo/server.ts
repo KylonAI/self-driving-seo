@@ -3,11 +3,11 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { executeQuery, queryRows, type DbRow } from "@/lib/db";
 import { loadDeep } from "./deep";
-import { createMove, DriveError, loadDrive, logActivity, replacePlan, type MoveInput } from "./drive";
+import { createMove, DriveError, loadDrive, logActivity, replacePlan, type MoveInput, PUBLISH_VIA } from "./drive";
 import { HOST, readPage } from "./fetch";
 import { cleanDomain, isListingHost, pageSummary, isPlatform, isRecommendedProduct, listingBlocker, looksLikeRival, type Relation } from "./screen";
 import { pagePath } from "./safe";
-import type { AnswerSource, AnswerStatus, SeoAnswer, SeoState, Who } from "./types";
+import type { AnswerSource, AnswerStatus, SeoAnswer, SeoState, Who, PublishVia } from "./types";
 
 const SCAN_API = process.env.SEO_SCAN_API_BASE ?? "https://kylon.io/api/seo-diagnosis";
 const id = () => randomUUID().replace(/-/g, "").slice(0, 16);
@@ -258,9 +258,9 @@ export class ImportError extends Error {
 /** Edits from the Strategy page or an agent. Every value written here is marked as set by whoever sent it. */
 export async function updateStrategy(input: {
   goal?: string; positioning?: string; brandNames?: string[]; runCapUsd?: number;
-  market?: string; locales?: string[]; maxWaiting?: number; category?: string; autoPublishFixes?: boolean;
+  market?: string; locales?: string[]; maxWaiting?: number; category?: string; autoPublishFixes?: boolean; publishVia?: string;
 }, by: Who, caller = "") {
-  const [site] = await queryRows<DbRow>("SELECT id FROM seo_sites ORDER BY created_at LIMIT 1");
+  const [site] = await queryRows<DbRow>("SELECT id, publish_target FROM seo_sites ORDER BY created_at LIMIT 1");
   if (!site) throw new ImportError(404, "Import an audit first.");
   if (input.goal !== undefined) await executeQuery("UPDATE seo_sites SET goal = ?, goal_by = ?, updated_at = now() WHERE id = ?", [input.goal.slice(0, 2000), by, String(site.id)]);
   if (input.positioning !== undefined) await executeQuery("UPDATE seo_sites SET positioning = ?, positioning_by = ?, updated_at = now() WHERE id = ?", [input.positioning.slice(0, 2000), by, String(site.id)]);
@@ -286,6 +286,12 @@ export async function updateStrategy(input: {
   if (input.autoPublishFixes !== undefined) {
     if (by !== "you") throw new ImportError(403, "Only a person can let fixes go out without asking, on the Strategy page.");
     await executeQuery("UPDATE seo_sites SET auto_publish_fixes = ?, auto_publish_by = ?, auto_publish_at = now(), updated_at = now() WHERE id = ?", [input.autoPublishFixes, caller.slice(0, 255) || null, String(site.id)]);
+  }
+  if (input.publishVia !== undefined) {
+    if (by !== "you") throw new ImportError(403, "Only a person changes how the site publishes here.");
+    if (!PUBLISH_VIA.includes(input.publishVia as PublishVia)) throw new ImportError(400, `publishVia must be one of ${PUBLISH_VIA.join(", ")}.`);
+    if (input.publishVia === "kylon_app" && !site.publish_target) throw new ImportError(400, "Publishing through a Kylon App needs the App's id. Ask the agent to set it first.");
+    await executeQuery("UPDATE seo_sites SET publish_via = ?, updated_at = now() WHERE id = ?", [input.publishVia, String(site.id)]);
   }
   if (input.category !== undefined) await executeQuery("UPDATE seo_sites SET category = ?, updated_at = now() WHERE id = ?", [input.category.trim().slice(0, 300) || null, String(site.id)]);
 }
