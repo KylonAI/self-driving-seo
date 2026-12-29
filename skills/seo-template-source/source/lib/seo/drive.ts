@@ -350,6 +350,9 @@ export async function updateMove(moveId: string, input: MoveInput, by: Who = "ag
       throw new DriveError(409, "A person is deciding on this fix, so its pages stay as they are. Drop it and propose the right pages instead.");
     set("pages", JSON.stringify(pages));
   }
+  // The audit's first fix starts without pages; a person's no needs a page to be kept for.
+  if (by === "agent" && m.kind === "fix" && to === "your_turn" && from !== to && input.pages === undefined && !arr(m.pages).length)
+    throw new DriveError(400, "Say which pages this fix changes (pages) before a person decides on it.");
   if (input.evidenceAt !== undefined) set("evidence_at", evidenceTime(input.evidenceAt) ?? new Date().toISOString());
   // What a move touches or a new go at it is a new thing to check.
   if (input.pages !== undefined || (input.stage !== undefined && input.stage !== "live" && input.stage !== "measured")) sets.push("cleared_at = NULL", "safe_changes = NULL", "link_counts = NULL");
