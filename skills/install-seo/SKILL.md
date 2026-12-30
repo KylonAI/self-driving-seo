@@ -29,7 +29,7 @@ If none of the three holds up, set the move to `dropped`, say so in one line and
 
 ## 3. One start card
 
-First check the listing moves the import proposed (`kind: "listing"`): the audit can't know whom the team already wrote to. Follow "Listings: check who already wrote to them" in the self-driving-seo skill, and set each one the App answers in `refused` to `dropped`. No email or CRM connected yet: save the check with an empty `lookedIn`, and the App says so on the move.
+First check the listing moves the import proposed (`kind: "listing"`): the audit can't know whom the team already wrote to. Follow "Listings: check who already wrote to them" in the self-driving-seo skill, one move at a time with its id as `moveId`, and set a move to `dropped` when the App answers with its site in `refused`. No email or CRM connected yet: save the check with an empty `lookedIn`, and the App says so on the move.
 
 Send one `ui send` card in the Room, prefilled from the import. Say they are guesses. The first fix is theirs whether or not they start.
 

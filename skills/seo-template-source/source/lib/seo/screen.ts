@@ -116,11 +116,37 @@ const CONTACT: Record<Outcome, { days: number; said: string }> = {
 };
 
 /** Why earlier contact rules a site out as a new listing move, or null. */
-export function contactBlocker(domain: string, c: { contactedOn: string | null; outcome: Outcome | null }, now = Date.now()): string | null {
+export function contactBlocker(domain: string, c: Pick<Contact, "contactedOn" | "outcome">, now = Date.now()): string | null {
   if (!c.contactedOn || !c.outcome || isSharedHost(domain)) return null;
   const { days, said } = CONTACT[c.outcome];
   if (now - Date.parse(`${c.contactedOn}T00:00:00Z`) > days * 86400_000) return null;
   return `${cleanDomain(domain)} was already contacted on ${c.contactedOn}, ${said}. Pick another site; anything more to say goes in that conversation.`;
+}
+
+/** The same site, or one a subdomain of the other. On a shared host only the exact address is the same. */
+export function sameSite(a: string, b: string) {
+  return a === b || (!isSharedHost(a) && !isSharedHost(b) && (a.endsWith(`.${b}`) || b.endsWith(`.${a}`)));
+}
+
+export interface Contact {
+  contactedOn: string | null;
+  outcome: Outcome | null;
+  note: string | null;
+  /** The date of a contact that turned out to be about another site. */
+  dismissedOn: string | null;
+}
+
+/**
+ * What is known after one more search. Finding nothing, something older, or a contact already
+ * dismissed changes nothing. An unanswered email after a no or a yes doesn't undo that answer.
+ * wrongMatch replaces what was saved, and remembers it so the next search doesn't save it again.
+ */
+export function mergeContact(old: Contact, found: { contactedOn: string | null; outcome: Outcome | null; note: string | null; wrongMatch?: boolean }): Contact {
+  const { contactedOn, outcome, note } = found;
+  if (found.wrongMatch) return { contactedOn, outcome, note, dismissedOn: old.contactedOn ?? old.dismissedOn };
+  if (!contactedOn || contactedOn < (old.contactedOn ?? "") || (!old.contactedOn && contactedOn <= (old.dismissedOn ?? ""))) return old;
+  if (outcome === "no_reply" && (old.outcome === "declined" || old.outcome === "listed")) return { ...old, contactedOn };
+  return { contactedOn, outcome, note, dismissedOn: old.dismissedOn };
 }
 
 /** The title plus the description and og:description, whatever order the attributes come in. */

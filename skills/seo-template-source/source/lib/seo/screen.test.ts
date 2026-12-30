@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { contactBlocker, isListingHost, isSharedHost, pageSummary, cleanDomain, isPlatform, isRecommendedProduct, listingBlocker, looksLikeRival } from "./screen";
+import { contactBlocker, isListingHost, isSharedHost, mergeContact, sameSite, pageSummary, cleanDomain, isPlatform, isRecommendedProduct, listingBlocker, looksLikeRival } from "./screen";
 
 test("a competitor's homepage is caught from the brand's category", () => {
   // Real case: the free audit for an "AI agent workplace platform for teams" proposed pitching ando.so.
@@ -63,6 +63,28 @@ test("one contact on a forum or blog host says nothing about the next", () => {
   assert.equal(isSharedHost("old.reddit.com"), true);
   assert.equal(isSharedHost("g2.com"), false);
   assert.equal(contactBlocker("reddit.com", { contactedOn: new Date().toISOString().slice(0, 10), outcome: "declined" }), null);
+});
+
+test("a site and its subdomains are one site, except on a shared host", () => {
+  assert.equal(sameSite("blog.some-list.com", "some-list.com"), true);
+  assert.equal(sameSite("some-list.com", "blog.some-list.com"), true);
+  assert.equal(sameSite("awesome-list.com", "list.com"), false);
+  assert.equal(sameSite("ann.substack.com", "substack.com"), false);
+});
+
+test("a new search adds to what is known and never weakens it", () => {
+  const none = { contactedOn: null, outcome: null, note: null, dismissedOn: null };
+  const no = { contactedOn: "2026-06-01", outcome: "declined" as const, note: "Link exchanges only", dismissedOn: null };
+  const mail = (contactedOn: string) => ({ contactedOn, outcome: "no_reply" as const, note: null });
+  assert.deepEqual(mergeContact(no, none), no);
+  assert.deepEqual(mergeContact(no, mail("2026-05-01")), no);
+  assert.deepEqual(mergeContact(no, mail("2026-06-02")), { ...no, contactedOn: "2026-06-02" });
+  assert.equal(mergeContact(no, { contactedOn: "2026-07-01", outcome: "talking", note: null }).outcome, "talking");
+  const cleared = mergeContact(no, { ...none, wrongMatch: true });
+  assert.deepEqual(cleared, { ...none, dismissedOn: "2026-06-01" });
+  assert.deepEqual(mergeContact(cleared, no), cleared);
+  assert.equal(mergeContact(cleared, mail("2026-06-02")).contactedOn, "2026-06-02");
+  assert.equal(mergeContact(no, { ...mail("2026-05-01"), wrongMatch: true }).contactedOn, "2026-05-01");
 });
 
 test("page summary reads title and descriptions in any attribute order", () => {
