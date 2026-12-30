@@ -15,9 +15,9 @@ const DOMAIN = /^[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)+$/u;
 const text = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
 const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : typeof v === "string" ? (JSON.parse(v) as string[]) : []);
 const time = (v: unknown) => (v == null ? 0 : new Date(v as string | Date).getTime());
-const COLUMNS = "domain, contacted_on::text AS contacted_on, outcome, note, found_at, dismissed_on::text AS dismissed_on, looked_in, checked_at";
+const COLUMNS = "domain, contacted_on::text AS contacted_on, outcome, note, found_at, dismissed, looked_in, checked_at";
 
-const toContact = (r: DbRow): Contact => ({ contactedOn: (r.contacted_on as string) ?? null, outcome: (r.outcome as Outcome) ?? null, note: (r.note as string) ?? null, dismissedOn: (r.dismissed_on as string) ?? null });
+const toContact = (r: DbRow): Contact => ({ contactedOn: (r.contacted_on as string) ?? null, outcome: (r.outcome as Outcome) ?? null, note: (r.note as string) ?? null, dismissed: list(r.dismissed) });
 
 /** What is known about earlier contact with each site. */
 export const outreachRows = (siteId: string) => queryRows<DbRow>(`SELECT ${COLUMNS} FROM seo_outreach WHERE site_id = ?`, [siteId]);
@@ -100,15 +100,16 @@ export async function saveOutreach(input: { sites?: SiteInput[]; lookedIn?: unkn
     for (const domain of domains) {
       const row = before.get(domain);
       const old = row ? toContact(row) : null;
-      let now: Contact = old ?? { contactedOn: null, outcome: null, note: null, dismissedOn: null };
+      let now: Contact = old ?? { contactedOn: null, outcome: null, note: null, dismissed: [] };
       for (const f of found) if (f.domain === domain) now = mergeContact(now, f);
-      const same = old && old.contactedOn === now.contactedOn && old.outcome === now.outcome;
-      const foundAt = !now.contactedOn ? null : same ? new Date(time(row?.found_at)).toISOString() : new Date().toISOString();
+      // A contact already saved for this site, its parent or a subdomain is no news to whoever said Go ahead.
+      const known = [...before.values()].filter((r) => sameSite(String(r.domain), domain) && r.contacted_on === now.contactedOn && r.outcome === now.outcome).map((r) => time(r.found_at));
+      const foundAt = now.contactedOn ? new Date(Math.min(Date.now(), ...known)).toISOString() : null;
       await tx.executeQuery(
-        `INSERT INTO seo_outreach (id, site_id, domain, contacted_on, outcome, note, found_at, dismissed_on, looked_in) VALUES (?, ?, ?, ?::date, ?, ?, ?, ?::date, ?::jsonb)
+        `INSERT INTO seo_outreach (id, site_id, domain, contacted_on, outcome, note, found_at, dismissed, looked_in) VALUES (?, ?, ?, ?::date, ?, ?, ?, ?::jsonb, ?::jsonb)
          ON CONFLICT (site_id, domain) DO UPDATE SET contacted_on = EXCLUDED.contacted_on, outcome = EXCLUDED.outcome, note = EXCLUDED.note, found_at = EXCLUDED.found_at,
-           dismissed_on = EXCLUDED.dismissed_on, looked_in = EXCLUDED.looked_in, checked_at = now(), updated_at = now()`,
-        [randomUUID().replace(/-/g, "").slice(0, 16), sid, domain, now.contactedOn, now.outcome, now.note, foundAt, now.dismissedOn, JSON.stringify(lookedIn)],
+           dismissed = EXCLUDED.dismissed, looked_in = EXCLUDED.looked_in, checked_at = now(), updated_at = now()`,
+        [randomUUID().replace(/-/g, "").slice(0, 16), sid, domain, now.contactedOn, now.outcome, now.note, foundAt, JSON.stringify(now.dismissed), JSON.stringify(lookedIn)],
       );
     }
   });

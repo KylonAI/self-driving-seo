@@ -73,18 +73,44 @@ test("a site and its subdomains are one site, except on a shared host", () => {
 });
 
 test("a new search adds to what is known and never weakens it", () => {
-  const none = { contactedOn: null, outcome: null, note: null, dismissedOn: null };
-  const no = { contactedOn: "2026-06-01", outcome: "declined" as const, note: "Link exchanges only", dismissedOn: null };
+  const none = { contactedOn: null, outcome: null, note: null, dismissed: [] as string[] };
+  const no = { contactedOn: "2026-06-01", outcome: "declined" as const, note: "Link exchanges only", dismissed: [] as string[] };
   const mail = (contactedOn: string) => ({ contactedOn, outcome: "no_reply" as const, note: null });
   assert.deepEqual(mergeContact(no, none), no);
   assert.deepEqual(mergeContact(no, mail("2026-05-01")), no);
   assert.deepEqual(mergeContact(no, mail("2026-06-02")), { ...no, contactedOn: "2026-06-02" });
   assert.equal(mergeContact(no, { contactedOn: "2026-07-01", outcome: "talking", note: null }).outcome, "talking");
   const cleared = mergeContact(no, { ...none, wrongMatch: true });
-  assert.deepEqual(cleared, { ...none, dismissedOn: "2026-06-01" });
+  assert.deepEqual(cleared, { ...none, dismissed: ["2026-06-01"] });
   assert.deepEqual(mergeContact(cleared, no), cleared);
   assert.equal(mergeContact(cleared, mail("2026-06-02")).contactedOn, "2026-06-02");
   assert.equal(mergeContact(no, { ...mail("2026-05-01"), wrongMatch: true }).contactedOn, "2026-05-01");
+});
+
+test("a dismissed contact stays away without hiding a real one", () => {
+  const none = { contactedOn: null, outcome: null, note: null };
+  const wrong = { contactedOn: "2026-06-01", outcome: "declined" as const, note: "Another site", dismissed: [] as string[] };
+  const real = { contactedOn: "2026-05-01", outcome: "declined" as const, note: "Real" };
+  // An older real answer found later counts, and the wrong one doesn't come back over it.
+  const found = mergeContact(mergeContact(wrong, { ...none, wrongMatch: true }), real);
+  assert.deepEqual(found, { ...real, dismissed: ["2026-06-01"] });
+  assert.deepEqual(mergeContact(found, wrong), found);
+  // Correcting with the real one at once does the same, also when it is sent twice.
+  const once = mergeContact(wrong, { ...real, wrongMatch: true });
+  assert.deepEqual(once, found);
+  assert.deepEqual(mergeContact(once, { ...real, wrongMatch: true }), once);
+  // A second wrong match doesn't forget the first.
+  const second = mergeContact(mergeContact(found, { ...wrong, contactedOn: "2026-07-01" }), { ...none, wrongMatch: true });
+  assert.deepEqual(second.dismissed, ["2026-06-01", "2026-07-01"]);
+  assert.equal(mergeContact(second, wrong).contactedOn, null);
+});
+
+test("a site that lists us stays listed until they say no", () => {
+  const listed = { contactedOn: "2026-01-01", outcome: "listed" as const, note: "Our page", dismissed: [] as string[] };
+  const later = (outcome: "talking" | "no_reply" | "declined") => mergeContact(listed, { contactedOn: "2026-06-01", outcome, note: null });
+  assert.deepEqual(later("talking"), { ...listed, contactedOn: "2026-06-01" });
+  assert.deepEqual(later("no_reply"), { ...listed, contactedOn: "2026-06-01" });
+  assert.equal(later("declined").outcome, "declined");
 });
 
 test("page summary reads title and descriptions in any attribute order", () => {

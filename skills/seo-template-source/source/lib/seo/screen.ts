@@ -132,21 +132,26 @@ export interface Contact {
   contactedOn: string | null;
   outcome: Outcome | null;
   note: string | null;
-  /** The date of a contact that turned out to be about another site. */
-  dismissedOn: string | null;
+  /** Dates of contacts that turned out to be about another site. */
+  dismissed: string[];
 }
 
 /**
  * What is known after one more search. Finding nothing, something older, or a contact already
- * dismissed changes nothing. An unanswered email after a no or a yes doesn't undo that answer.
- * wrongMatch replaces what was saved, and remembers it so the next search doesn't save it again.
+ * dismissed changes nothing. An unanswered email after a no or a yes doesn't undo that answer, and
+ * more talk doesn't undo a listing. wrongMatch replaces what was saved, and remembers its date so
+ * the next search doesn't save it again. Sending the same correction twice changes nothing more.
  */
 export function mergeContact(old: Contact, found: { contactedOn: string | null; outcome: Outcome | null; note: string | null; wrongMatch?: boolean }): Contact {
   const { contactedOn, outcome, note } = found;
-  if (found.wrongMatch) return { contactedOn, outcome, note, dismissedOn: old.contactedOn ?? old.dismissedOn };
-  if (!contactedOn || contactedOn < (old.contactedOn ?? "") || (!old.contactedOn && contactedOn <= (old.dismissedOn ?? ""))) return old;
-  if (outcome === "no_reply" && (old.outcome === "declined" || old.outcome === "listed")) return { ...old, contactedOn };
-  return { contactedOn, outcome, note, dismissedOn: old.dismissedOn };
+  if (found.wrongMatch) {
+    const dismissed = [...new Set([...old.dismissed, ...(old.contactedOn ? [old.contactedOn] : [])])].filter((d) => d !== contactedOn);
+    return { contactedOn, outcome, note, dismissed };
+  }
+  if (!contactedOn || contactedOn < (old.contactedOn ?? "") || old.dismissed.includes(contactedOn)) return old;
+  const stands = old.outcome === "listed" ? outcome !== "declined" && outcome !== "listed" : old.outcome === "declined" && outcome === "no_reply";
+  if (stands) return { ...old, contactedOn };
+  return { contactedOn, outcome, note, dismissed: old.dismissed };
 }
 
 /** The title plus the description and og:description, whatever order the attributes come in. */
