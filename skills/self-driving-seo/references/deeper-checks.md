@@ -30,7 +30,8 @@ Raw answers in a file don't reach the App. Save each part through its own call:
 
 - **AI answers**: `POST /api/answers { "answers": [{ "question", "engine", "markdown", "sources", "searchedFor", "capturedFrom" }] }`, with `engine` one of `chatgpt`, `gemini`, `google_ai_mode`, `claude`, and `question` the tracked question's exact text. Send every answer from the check in one call: the goal's number is recounted from what you send. For a call that failed, send the entry without `markdown`; it is left out of the count. The App works out named / not named itself.
 - **Problems**: `PATCH /api/findings { "ids": [], "status" }` with `open`, `in_draft`, `fixed` or `ignored`.
-- **Watched pages**: `POST /api/watch { "page", "publishedAt", "liveCheck", "status" }`.
+- **Watched pages**: `POST /api/watch { "page", "publishedAt", "liveCheck", "status" }`. A page with a `moveId` went out without asking and is read differently: see `automatic-fixes.md`.
+- **What changed on the site**: `POST /api/site-changes`, described in `automatic-fixes.md` step 1.
 - **The week's report**: `POST /api/reports { "weekOf": "<Monday, YYYY-MM-DD>", "verdict", "moves", "checked" }`.
 
 ## Google AI Overview citations
@@ -53,4 +54,4 @@ Free, so it needs no reservation.
 3. On a big or slow site the check stops early with `complete: false`. Save it anyway: what it found is real, the App shows it as partial, and older problems stay open. Say it was partial, and don't run it again the same day.
 4. If the command fails, the site couldn't be read. Log that and save nothing: a failed check is not a clean site.
 
-Link problems go into the daily draft through one fix move per kind (for example "Fix 4 broken links"). Change the link in the page that holds it. Never delete a page, and don't add redirects unless the person asked for that.
+Link problems go into the daily draft through one fix move per kind (for example "Fix 4 broken links"), with `pages` set to the pages that hold the links, not the pages they point to. Links through a permanent redirect may go out without asking when a person turned that on; broken links always need a person. Change the link in the page that holds it. Never delete a page, and don't add redirects unless the person asked for that.

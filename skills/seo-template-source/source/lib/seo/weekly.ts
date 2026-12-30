@@ -2,8 +2,10 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { executeQuery, queryRows, type DbRow } from "@/lib/db";
+import { readAutoWatch, type AutoWatchInput } from "./auto";
 import { hostOf } from "./citations";
 import { DriveError } from "./drive";
+import { pagePath } from "./safe";
 import { standingOf } from "./standing";
 import type { AnswerSource } from "./types";
 
@@ -100,14 +102,22 @@ export async function saveReport(input: { weekOf?: string; verdict?: string; mov
 
 const WATCH = ["watching", "alert", "done"];
 
-/** One row per live page for the 14-day watch; sending the page again updates it. */
-export async function saveWatch(input: { page?: string; publishedAt?: string; liveCheck?: string; trafficNote?: string | null; status?: string }) {
+/**
+ * One row per live page for the 14-day watch; sending the page again updates it. A page that was
+ * published without asking is judged by the App instead (auto.ts).
+ */
+export async function saveWatch(input: { page?: string; publishedAt?: string; liveCheck?: string; trafficNote?: string | null; status?: string } & AutoWatchInput) {
   const site = await theSite();
   const page = str(input.page, 1024);
   if (!page) throw new DriveError(400, "Say which page.");
+  const path = pagePath(page, site.domain);
+  const auto = (await queryRows<DbRow>("SELECT * FROM seo_watch_items WHERE site_id = ? AND move_id IS NOT NULL", [site.id])).find((w) => pagePath(String(w.page), site.domain) === path);
+  if (auto && path && (auto.status !== "done" || !input.publishedAt)) return readAutoWatch(auto, input);
   if (input.status !== undefined && !WATCH.includes(input.status)) throw new DriveError(400, `status must be one of ${WATCH.join(", ")}.`);
   const published = input.publishedAt && !Number.isNaN(Date.parse(input.publishedAt)) ? new Date(input.publishedAt).toISOString() : null;
   const live = str(input.liveCheck, 32);
+  // A person published this page again after an automatic fix: from here it is an ordinary watch.
+  if (auto) await executeQuery("UPDATE seo_watch_items SET move_id = NULL, days = 14, decision = NULL, decided_by = NULL, alert_kind = NULL, kept = '[]'::jsonb, traffic_note = NULL, status = 'watching', page = ? WHERE id = ?", [page, String(auto.id)]);
   const [row] = await queryRows<DbRow>(
     `UPDATE seo_watch_items SET live_check = COALESCE(?::text, live_check), traffic_note = COALESCE(?::text, traffic_note), status = COALESCE(?::text, status),
        published_at = COALESCE(?::timestamptz, published_at), updated_at = now() WHERE site_id = ?::text AND page = ?::text RETURNING id`,

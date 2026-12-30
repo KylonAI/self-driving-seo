@@ -19,6 +19,10 @@
 - **Lane A (Mechanical)**: missing or duplicate `<title>` / `<meta name="description">`, canonical URL normalization, valid FAQPage / BreadcrumbList JSON-LD, broken internal links, missing OG/Twitter preview tags.
 - **Lane B (Copy alignment)**: rewriting page title/meta description/H1 to match real Search Console query phrasing on pages ranking position 4 to 15.
 
+## Fixes that may go out without asking
+
+Only links that go through a permanent redirect, and only after a person turned that on in the App. Everything else in Lane A and all of Lane B waits for a person. See `automatic-fixes.md`.
+
 ## Never auto-shipped without explicit separate approval
 
 - `robots.txt` or `noindex` changes

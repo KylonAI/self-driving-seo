@@ -3,10 +3,12 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { executeQuery, queryRows, type DbRow } from "@/lib/db";
 import { loadDeep } from "./deep";
-import { createMove, DriveError, loadDrive, logActivity, replacePlan, type MoveInput } from "./drive";
+import { createMove, DriveError, loadDrive, logActivity, replacePlan, type MoveInput, PUBLISH_VIA } from "./drive";
+import { HOST, readPage } from "./fetch";
 import { pickFirstFix, type AuditFinding, type AuditFix } from "./first-fix";
 import { cleanDomain, isListingHost, pageSummary, isPlatform, isRecommendedProduct, listingBlocker, looksLikeRival, type Relation } from "./screen";
-import type { AnswerSource, AnswerStatus, SeoAnswer, SeoState, Who } from "./types";
+import { pagePath } from "./safe";
+import type { AnswerSource, AnswerStatus, SeoAnswer, SeoState, Who, PublishVia } from "./types";
 
 const SCAN_API = process.env.SEO_SCAN_API_BASE ?? "https://kylon.io/api/seo-diagnosis";
 const id = () => randomUUID().replace(/-/g, "").slice(0, 16);
@@ -67,6 +69,12 @@ export async function loadState(): Promise<SeoState> {
       locales: json<string[]>(site.locales, ["en"]),
       maxWaiting: Number(site.max_waiting ?? 3),
       category: (site.category as string) ?? null,
+      autoPublishFixes: Boolean(site.auto_publish_fixes),
+      autoPublishAt: iso(site.auto_publish_at),
+      autoPublishBy: (site.auto_publish_by as string) ?? null,
+      changesCheckedAt: iso(site.changes_checked_at),
+      changesReliable: Boolean(site.changes_reliable),
+      changesNote: (site.changes_note as string) ?? null,
     },
     competitors: competitors.map((r) => ({ id: String(r.id), name: String(r.name), domain: (r.domain as string) ?? null, citedIn: Number(r.cited_in), relation: ((r.relation as string) ?? "unknown") as Relation, addedBy: r.added_by as Who, updatedAt: iso(r.updated_at) ?? "" })),
     keyPages: keyPages.map((r) => ({ id: String(r.id), path: String(r.path), role: String(r.role), target: (r.target as string) ?? null, addedBy: r.added_by as Who, updatedAt: iso(r.updated_at) ?? "" })),
@@ -75,7 +83,7 @@ export async function loadState(): Promise<SeoState> {
     answers: answers.map(toAnswer),
     findings: findings.map((r) => ({ id: String(r.id), kind: String(r.kind), page: (r.page as string) ?? null, detail: (r.detail as string) ?? null, severity: String(r.severity), status: String(r.status) })),
     fixes: fixes.map((r) => ({ id: String(r.id), title: String(r.title), page: (r.page as string) ?? null, diff: (r.diff as string) ?? null, status: String(r.status), previewUrl: (r.preview_url as string) ?? null, publishedAt: iso(r.published_at), createdAt: iso(r.created_at) ?? "" })),
-    watch: watch.map((r) => ({ id: String(r.id), page: String(r.page), publishedAt: iso(r.published_at) ?? "", liveCheck: String(r.live_check), trafficNote: (r.traffic_note as string) ?? null, status: String(r.status) })),
+    watch: watch.map((r) => ({ id: String(r.id), page: String(r.page), publishedAt: iso(r.published_at) ?? "", liveCheck: String(r.live_check), trafficNote: (r.traffic_note as string) ?? null, status: String(r.status), moveId: (r.move_id as string) ?? null, days: Number(r.days), decision: (r.decision as "keep" | "revert" | "reverted") ?? null })),
     log: log.map((r) => ({ id: String(r.id), entryDate: day(r.entry_date), summary: String(r.summary), createdBy: r.created_by as Who })),
     reports: reports.map((r) => ({ id: String(r.id), weekOf: day(r.week_of), verdict: String(r.verdict), moves: json(r.moves, []), checked: json(r.checked, []), agentNote: (r.agent_note as string) ?? null })),
     drive,
@@ -253,9 +261,9 @@ export class ImportError extends Error {
 /** Edits from the Strategy page or an agent. Every value written here is marked as set by whoever sent it. */
 export async function updateStrategy(input: {
   goal?: string; positioning?: string; brandNames?: string[]; runCapUsd?: number;
-  market?: string; locales?: string[]; maxWaiting?: number; category?: string;
-}, by: Who) {
-  const [site] = await queryRows<DbRow>("SELECT id FROM seo_sites ORDER BY created_at LIMIT 1");
+  market?: string; locales?: string[]; maxWaiting?: number; category?: string; autoPublishFixes?: boolean; publishVia?: string;
+}, by: Who, caller = "") {
+  const [site] = await queryRows<DbRow>("SELECT id, publish_target FROM seo_sites ORDER BY created_at LIMIT 1");
   if (!site) throw new ImportError(404, "Import an audit first.");
   if (input.goal !== undefined) await executeQuery("UPDATE seo_sites SET goal = ?, goal_by = ?, updated_at = now() WHERE id = ?", [input.goal.slice(0, 2000), by, String(site.id)]);
   if (input.positioning !== undefined) await executeQuery("UPDATE seo_sites SET positioning = ?, positioning_by = ?, updated_at = now() WHERE id = ?", [input.positioning.slice(0, 2000), by, String(site.id)]);
@@ -277,6 +285,16 @@ export async function updateStrategy(input: {
   if (input.maxWaiting !== undefined) {
     if (!Number.isInteger(input.maxWaiting) || input.maxWaiting < 1 || input.maxWaiting > 50) throw new ImportError(400, "The waiting limit must be a whole number from 1 to 50.");
     await executeQuery("UPDATE seo_sites SET max_waiting = ?, updated_at = now() WHERE id = ?", [input.maxWaiting, String(site.id)]);
+  }
+  if (input.autoPublishFixes !== undefined) {
+    if (by !== "you") throw new ImportError(403, "Only a person can let fixes go out without asking, on the Strategy page.");
+    await executeQuery("UPDATE seo_sites SET auto_publish_fixes = ?, auto_publish_by = ?, auto_publish_at = now(), updated_at = now() WHERE id = ?", [input.autoPublishFixes, caller.slice(0, 255) || null, String(site.id)]);
+  }
+  if (input.publishVia !== undefined) {
+    if (by !== "you") throw new ImportError(403, "Only a person changes how the site publishes here.");
+    if (!PUBLISH_VIA.includes(input.publishVia as PublishVia)) throw new ImportError(400, `publishVia must be one of ${PUBLISH_VIA.join(", ")}.`);
+    if (input.publishVia === "kylon_app" && !site.publish_target) throw new ImportError(400, "Publishing through a Kylon App needs the App's id. Ask the agent to set it first.");
+    await executeQuery("UPDATE seo_sites SET publish_via = ?, updated_at = now() WHERE id = ?", [input.publishVia, String(site.id)]);
   }
   if (input.category !== undefined) await executeQuery("UPDATE seo_sites SET category = ?, updated_at = now() WHERE id = ?", [input.category.trim().slice(0, 300) || null, String(site.id)]);
 }
@@ -371,35 +389,9 @@ export async function upsertCompetitor(input: { name?: string; domain?: string; 
 
 
 /** A site's homepage title and description, to tell a list from a rival. Null when it can't be read. */
-const PRIVATE_TLD = /\.(internal|local|localdomain|localhost|lan|home|corp|intranet|test|invalid|example|arpa)$/;
-const HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
 async function homepageText(domain: string): Promise<string | null> {
-  let url = `https://${domain}/`;
-  try {
-    for (let hop = 0; hop < 4; hop++) {
-      const u = new URL(url);
-      if (u.protocol !== "https:" || u.port || !HOST.test(u.hostname) || PRIVATE_TLD.test(u.hostname)) return null;
-      const res = await fetch(u, { redirect: "manual", signal: AbortSignal.timeout(6000), headers: { "user-agent": "Mozilla/5.0 (compatible; SelfDrivingSEO/1.2)" } });
-      if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
-        url = new URL(res.headers.get("location")!, u).toString();
-        continue;
-      }
-      if (!res.ok || !res.body) return null;
-      const reader = res.body.getReader();
-      let html = "";
-      const dec = new TextDecoder();
-      while (html.length < 200_000) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        html += dec.decode(value, { stream: true });
-      }
-      await reader.cancel().catch(() => undefined);
-      return pageSummary(html);
-    }
-  } catch {
-    return null;
-  }
-  return null;
+  const html = await readPage(`https://${domain}/`);
+  return html == null ? null : pageSummary(html);
 }
 
 const ENGINE_NAMES: Record<string, string> = { chatgpt: "ChatGPT", gemini: "Gemini", google_ai_mode: "AI Mode", claude: "Claude" };
@@ -411,7 +403,7 @@ const ENGINE_NAMES: Record<string, string> = { chatgpt: "ChatGPT", gemini: "Gemi
 /** A seed move that can't be made (the screen or the waiting limit refuses it) is skipped, not fatal. */
 async function trySeed(input: MoveInput): Promise<string | null> {
   try {
-    return (await createMove(input, "agent")).id;
+    return (await createMove(input, "agent", true)).id;
   } catch (error) {
     if (!(error instanceof DriveError)) throw error;
     await logActivity({ kind: "skip", text: `Skipped a first move: ${input.title}`, detail: error.message });
@@ -494,6 +486,7 @@ async function seedDrive(x: {
       title: `Fix ${f.page}: ${f.detail}`,
       why: "Search engines and AI apps can't read or reach this page well.",
       evidence: `Found by your audit (${f.severity}).`,
+      pages: pagePath(f.page, x.domain) ? [f.page] : [],
       stage: "proposed",
     })) made++;
   }
