@@ -50,8 +50,30 @@ export default function Strategy() {
               <dt className="text-zinc-500">Waiting at once</dt>
               <dd><EditableText label="Waiting limit" value={`${s.site.maxWaiting} per person`} placeholder="e.g. 3" onSave={(v) => { const n = Number(v.replace(/[^0-9]/g, "")); if (Number.isInteger(n) && n > 0) update.mutate({ maxWaiting: n }); }} /></dd>
               <dt className="text-zinc-500">Publishes via</dt>
-              <dd>{PUBLISH[s.drive.goal.publishVia ?? ""] ?? "Not set yet"}{s.drive.goal.publishTarget ? <span className="text-zinc-400"> · {s.drive.goal.publishTarget}</span> : null}</dd>
+              <dd>
+                <select aria-label="Publishes via" value={s.drive.goal.publishVia ?? ""} disabled={update.isPending} onChange={(e) => update.mutate({ publishVia: e.target.value })} className="h-9 rounded-lg border border-zinc-200 bg-white px-2 text-sm">
+                  {!s.drive.goal.publishVia && <option value="" disabled>Not set yet</option>}
+                  {Object.entries(PUBLISH).filter(([via]) => via !== "kylon_app" || s.drive.goal.publishTarget || s.drive.goal.publishVia === via).map(([via, label]) => <option key={via} value={via}>{label}</option>)}
+                </select>
+                {s.drive.goal.publishTarget ? <span className="text-zinc-400"> · {s.drive.goal.publishTarget}</span> : null}
+              </dd>
             </dl>
+          </Box>
+          <Box title="Publish small fixes without asking">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {([false, true] as const).map((on) => (
+                <button key={String(on)} type="button" aria-pressed={s.site.autoPublishFixes === on} disabled={update.isPending} onClick={() => s.site.autoPublishFixes !== on && update.mutate({ autoPublishFixes: on })} className={`rounded-md border px-3 py-1 text-xs disabled:opacity-40 ${s.site.autoPublishFixes === on ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-600"}`}>
+                  {on ? "On" : "Off"}
+                </button>
+              ))}
+              {s.site.autoPublishAt && <span className="text-xs text-zinc-400">Changed {new Date(s.site.autoPublishAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>}
+            </div>
+            <p className="mt-2 text-sm text-zinc-500">
+              When on, the agent replaces a link that goes through a permanent redirect with the address it ends at, and publishes that itself. The App checks that nothing but the link address changes. New pages and any change to wording still wait for you.
+            </p>
+            <p className="mt-1 text-sm text-zinc-500">Each page is watched for 7 days. You are asked only if its search traffic drops by 25% or more, beyond its usual ups and downs, or the page breaks. You can undo any of them.</p>
+            {s.site.autoPublishFixes && (s.drive.goal.publishVia == null || s.drive.goal.publishVia === "manual") && <p className="mt-1 text-sm text-red-700">Your site is published by hand, so every fix still waits for you.</p>}
+            {s.site.autoPublishFixes && s.site.changesCheckedAt && !s.site.changesReliable && <p className="mt-1 text-sm text-red-700">The agent can&apos;t see every recent change on your site, so fixes still wait for you.{s.site.changesNote ? ` ${s.site.changesNote}` : ""}</p>}
           </Box>
           <Box title="Cost cap">
             <div className="text-sm"><EditableText label="Cost cap" value={`$${s.site.runCapUsd.toFixed(2)} a run`} placeholder="Set a cap" onSave={(v) => { const cap = Number(v.replace(/[^0-9.]/g, "")); if (v.trim() && Number.isFinite(cap)) update.mutate({ runCapUsd: cap }); }} /></div>
@@ -133,7 +155,7 @@ export default function Strategy() {
                 ))}
               </ul>
             ) : (
-              <p className="text-sm text-zinc-500">None yet. When you approve the same kind of move 3 times in a row, it becomes a rule here and the agent stops asking. Publishing and sending always ask.</p>
+              <p className="text-sm text-zinc-500">None yet. When you approve the same kind of move 3 times in a row, it becomes a rule here and the agent stops asking. Sending always asks, and so does publishing anything that changes wording.</p>
             )}
           </Box>
           <Box title="Research log">

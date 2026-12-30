@@ -2,7 +2,9 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { executeQuery, queryRows, type DbRow } from "@/lib/db";
+import { askToRevert, changesAreFresh, CHECK_FIRST, isAutomatic, publishedByItself, recentChanges, sitePages, type SafeChange } from "./auto";
 import { pasteProblem } from "./first-fix";
+import { checkOutreach, outreachRows, pastOutreach } from "./outreach";
 import { cleanDomain, listingBlocker, type Relation } from "./screen";
 import { agentMayMove } from "./stages";
 import type { MoveKind, MoveStage, PublishVia, RuleProgress, SeoDrive, SeoMove, Who } from "./types";
@@ -13,7 +15,8 @@ const arr = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : typeof
 
 /**
  * Kinds of decision that can become a rule after three same approvals in a row.
- * Publishing, sending and anything touching the live site never can.
+ * Publishing and sending never can. A person can separately let fixes that change no wording go out
+ * without asking (auto.ts); that is a setting on the Strategy page, never something learned.
  */
 export const LEARNABLE: Record<string, { label: string; rule: string }> = {
   "propose:listing": { label: "Add a site AI cites to get listed on", rule: "Add sites AI cites in answers that leave you out to the listing targets without asking." },
@@ -23,13 +26,21 @@ export const LEARNABLE: Record<string, { label: string; rule: string }> = {
 };
 
 export async function loadDrive(siteId: string, site: DbRow): Promise<SeoDrive> {
-  const [moves, rules, activity, plan, decisions, activityWeek] = await Promise.all([
+  const [moves, rules, activity, plan, decisions, activityWeek, changed, outreach] = await Promise.all([
     queryRows<DbRow>("SELECT * FROM seo_moves WHERE site_id = ? AND stage <> 'dropped' ORDER BY created_at", [siteId]),
     queryRows<DbRow>("SELECT * FROM seo_rules WHERE site_id = ? ORDER BY created_at DESC", [siteId]),
-    queryRows<DbRow>("SELECT * FROM seo_activity WHERE site_id = ? ORDER BY created_at DESC LIMIT 20", [siteId]),
+    // The latest, and every automatic fix still being watched, so its Undo stays in reach.
+    queryRows<DbRow>(
+      `SELECT a.*, w.watched FROM seo_activity a
+       CROSS JOIN LATERAL (SELECT a.undone_at IS NULL AND a.undo ->> 'moveId' IN (SELECT move_id FROM seo_watch_items WHERE site_id = a.site_id AND move_id IS NOT NULL AND status <> 'done') AS watched) w
+       WHERE a.site_id = ? AND (w.watched OR a.id IN (SELECT id FROM seo_activity WHERE site_id = ? ORDER BY created_at DESC LIMIT 20)) ORDER BY a.created_at DESC`,
+      [siteId, siteId],
+    ),
     queryRows<DbRow>("SELECT * FROM seo_plan WHERE site_id = ? ORDER BY position, created_at", [siteId]),
     queryRows<DbRow>("SELECT kind, decision, created_at FROM seo_decisions WHERE site_id = ? ORDER BY created_at DESC LIMIT 200", [siteId]),
     queryRows<DbRow>("SELECT count(*)::int AS n FROM seo_activity WHERE site_id = ? AND created_at > now() - interval '7 days' AND undone_at IS NULL", [siteId]),
+    recentChanges(siteId, 90),
+    outreachRows(siteId),
   ]);
   const ruleKinds = new Set(rules.filter((r) => r.status === "active").map((r) => String(r.kind)));
   const ruleProgress: RuleProgress[] = Object.entries(LEARNABLE)
@@ -48,10 +59,10 @@ export async function loadDrive(siteId: string, site: DbRow): Promise<SeoDrive> 
       publishVia: (site.publish_via as string) ?? null,
       publishTarget: (site.publish_target as string) ?? null,
     },
-    moves: moves.map(toMove),
+    moves: moves.map((r) => toMove(r, changed, outreach)),
     rules: rules.map((r) => ({ id: String(r.id), kind: String(r.kind), rule: String(r.rule), learnedBy: (r.learned_by as string) ?? null, status: String(r.status), createdAt: iso(r.created_at) ?? "" })),
     ruleProgress,
-    activity: activity.map((a) => ({ id: String(a.id), kind: String(a.kind), text: String(a.text), detail: (a.detail as string) ?? null, canUndo: a.undo != null && a.undone_at == null, undoneAt: iso(a.undone_at), createdAt: iso(a.created_at) ?? "" })),
+    activity: activity.map((a) => ({ id: String(a.id), kind: String(a.kind), text: String(a.text), detail: (a.detail as string) ?? null, canUndo: a.undo != null && a.undone_at == null, undoneAt: iso(a.undone_at), watched: a.watched === true, createdAt: iso(a.created_at) ?? "" })),
     plan: plan.map((p) => ({ id: String(p.id), atLabel: String(p.at_label), text: String(p.text) })),
     doneByItselfWeek: done,
     tookOverPct: fullWeek && weekDecisions + done > 0 ? Math.round((weekDecisions / (weekDecisions + done)) * 100) : null,
@@ -69,7 +80,12 @@ function streak(decisions: DbRow[], kind: string) {
   return n;
 }
 
-function toMove(r: DbRow): SeoMove {
+function toMove(r: DbRow, changed: Map<string, Date>, outreach: DbRow[]): SeoMove {
+  const pages = arr(r.pages);
+  const seen = new Date((r.evidence_at ?? r.created_at) as string | Date).getTime();
+  const waits = r.stage === "proposed" || r.stage === "your_turn";
+  const since = waits ? pages.map((p) => changed.get(p)?.getTime() ?? 0).filter((t) => t > seen) : [];
+  const safe = (typeof r.safe_changes === "string" ? JSON.parse(r.safe_changes) : r.safe_changes) as SafeChange[] | null;
   return {
     id: String(r.id),
     kind: r.kind as MoveKind,
@@ -89,6 +105,12 @@ function toMove(r: DbRow): SeoMove {
     owner: (r.owner as string) ?? null,
     lane: (r.lane as string) ?? null,
     targetDomain: (r.target_domain as string) ?? null,
+    pastOutreach: r.kind === "listing" ? pastOutreach(outreach, cleanDomain(String(r.target_domain ?? ""))) : null,
+    pages,
+    evidenceAt: iso(r.evidence_at),
+    changedSince: since.length ? new Date(Math.max(...since)).toISOString() : null,
+    safeChanges: safe?.map(({ page, before, after }) => ({ page, before, after })) ?? null,
+    clearedAt: iso(r.cleared_at),
     pasteText: (r.paste_text as string) ?? null,
     pasteWhere: (r.paste_where as string) ?? null,
     addedBy: r.added_by as Who,
@@ -137,8 +159,35 @@ export interface MoveInput {
   owner?: string | null;
   lane?: string | null;
   targetDomain?: string | null;
+  /** Pages of the site the move touches, as addresses or paths. */
+  pages?: string[];
+  /** When the evidence was last checked on the site as it is; now, when left out. */
+  evidenceAt?: string | null;
   pasteText?: string | null;
   pasteWhere?: string | null;
+}
+
+function evidenceTime(v: string | null | undefined): string | null {
+  if (v == null || v === "") return null;
+  const at = Date.parse(v);
+  if (Number.isNaN(at) || at > Date.now() + 3600_000) throw new DriveError(400, "evidenceAt must be a time that isn't in the future.");
+  return new Date(at).toISOString();
+}
+
+/**
+ * An agent looks at what recently changed before it proposes work on the site. A page that changed
+ * in the last week needs evidence read after that change, not before it.
+ */
+async function checkSiteChanges(site: DbRow, kind: MoveKind, pages: string[], evidenceAt: string | null) {
+  if (kind !== "page" && kind !== "fix") return;
+  if (!changesAreFresh(site)) throw new DriveError(409, CHECK_FIRST);
+  if (kind === "fix" && !pages.length) throw new DriveError(400, "Say which pages this fix touches (pages).");
+  const changed = await recentChanges(String(site.id), 7);
+  for (const p of pages) {
+    const at = changed.get(p);
+    if (at && !(evidenceAt && new Date(evidenceAt) > at))
+      throw new DriveError(409, `${p} changed on ${at.toISOString().slice(0, 16).replace("T", " ")} UTC. Read it as it is now; if the work is still needed, propose it with evidenceAt set to when you read it.`);
+  }
 }
 
 const LOCALE = /^[a-z]{2,3}(-[a-z0-9]{2,8})?$/i;
@@ -203,12 +252,18 @@ function checkPaste(x: { stage: MoveStage; text: string | null; where: string | 
 const STAGES: MoveStage[] = ["proposed", "drafting", "your_turn", "live", "measured", "dropped"];
 const KINDS: MoveKind[] = ["page", "listing", "fix", "other"];
 
-export async function createMove(input: MoveInput, by: Who = "agent") {
+/** seed: the first moves from an audit, made before anyone could check what changed. */
+export async function createMove(input: MoveInput, by: Who = "agent", seed = false) {
   const site = await theSite();
   const sid = String(site.id);
   if (!input.title?.trim()) throw new DriveError(400, "A move needs a title.");
-  const kind = KINDS.includes(input.kind as MoveKind) ? input.kind! : "other";
+  const kind = input.kind ?? "other";
+  if (!KINDS.includes(kind)) throw new DriveError(400, `Kind must be one of ${KINDS.join(", ")}.`);
   const stage = STAGES.includes(input.stage as MoveStage) ? input.stage! : "proposed";
+  if (by === "agent" && !["proposed", "drafting", "your_turn"].includes(stage)) throw new DriveError(409, "An agent's move starts as proposed, drafting or your_turn.");
+  const pages = input.pages == null ? [] : sitePages(input.pages, String(site.domain));
+  const evidenceAt = evidenceTime(input.evidenceAt);
+  if (by === "agent" && !seed) await checkSiteChanges(site, kind, pages, evidenceAt);
   const owner = short(input.owner, 128);
   const lane = short(input.lane, 64);
   const loc = locale(input.locale);
@@ -220,6 +275,7 @@ export async function createMove(input: MoveInput, by: Who = "agent") {
     // has already marked as a listing source. Anything else waits as a proposal.
     if (by === "agent" && stage !== "proposed" && screened.relation !== "source")
       throw new DriveError(409, `Propose ${targetDomain} first: only sites marked as a listing source can skip the ask.`);
+    if (by === "agent" && !seed) await checkOutreach(sid, targetDomain, null);
   }
   const pasteText = pasted(input.pasteText);
   const pasteWhere = short(input.pasteWhere, 500);
@@ -227,8 +283,8 @@ export async function createMove(input: MoveInput, by: Who = "agent") {
   if (stage === "proposed" || stage === "your_turn") await checkWaiting(site, owner);
   const moveId = id();
   await executeQuery(
-    "INSERT INTO seo_moves (id, site_id, kind, title, why, evidence, target_questions, stage, ask, action_label, action_url, named_before, locale, owner, lane, target_domain, paste_text, paste_where, added_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    [moveId, sid, kind, input.title.trim().slice(0, 300), input.why ?? null, input.evidence ?? null, JSON.stringify(input.targetQuestions ?? []), stage, input.ask ?? null, input.actionLabel ?? null, input.actionUrl ?? null, input.namedBefore ?? null, loc, owner, lane, targetDomain, pasteText, pasteWhere, by],
+    "INSERT INTO seo_moves (id, site_id, kind, title, why, evidence, target_questions, stage, ask, action_label, action_url, named_before, locale, owner, lane, target_domain, paste_text, paste_where, added_by, pages, evidence_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    [moveId, sid, kind, input.title.trim().slice(0, 300), input.why ?? null, input.evidence ?? null, JSON.stringify(input.targetQuestions ?? []), stage, input.ask ?? null, input.actionLabel ?? null, input.actionUrl ?? null, input.namedBefore ?? null, loc, owner, lane, targetDomain, pasteText, pasteWhere, by, JSON.stringify(pages), evidenceAt ?? new Date().toISOString()],
   );
   return { id: moveId };
 }
@@ -236,13 +292,19 @@ export async function createMove(input: MoveInput, by: Who = "agent") {
 /**
  * Moves a move along. An agent can't take a move out of proposed (only drop it): that is a
  * person's decision. Re-proposing a move or giving a waiting move to another owner counts
- * against the waiting limit.
+ * against the waiting limit. The one move an agent takes live itself is a fix the App cleared.
  */
 export async function updateMove(moveId: string, input: MoveInput, by: Who = "agent") {
   const [m] = await queryRows<DbRow>("SELECT * FROM seo_moves WHERE id = ?", [moveId]);
   if (!m) throw new DriveError(404, "No such move.");
   const from = String(m.stage) as MoveStage;
   const to = input.stage ?? from;
+  if (isAutomatic(m) && (to !== from || input.pages !== undefined || input.result !== undefined)) {
+    // Its links are on the live site, so dropping it means putting them back.
+    if (by !== "agent" && to === "dropped" && (await askToRevert(moveId, "you"))) return;
+    throw new DriveError(409, "This fix went out by itself, so the App keeps its stage, pages and result. A person can undo it in the App.");
+  }
+  if (by === "agent" && from === "drafting" && to === "live") return publishedByItself(m);
   if (by === "agent" && !agentMayMove(from, to))
     throw new DriveError(409, from === "proposed"
       ? "This move waits for a person's decision. Only they can start it."
@@ -281,13 +343,37 @@ export async function updateMove(moveId: string, input: MoveInput, by: Who = "ag
   if (input.lane !== undefined) set("lane", short(input.lane, 64));
   if (input.pasteText !== undefined) set("paste_text", pasteText);
   if (input.pasteWhere !== undefined) set("paste_where", pasteWhere);
+  let target = cleanDomain(String(m.target_domain ?? ""));
   if (input.targetDomain !== undefined) {
-    if (m.kind === "listing") set("target_domain", (await screenListing(String(m.site_id), input.targetDomain)).domain);
-    else set("target_domain", short(input.targetDomain, 255));
+    if (m.kind === "listing") {
+      const { domain } = await screenListing(String(m.site_id), input.targetDomain);
+      // What a person was asked about, or decided on, is this site.
+      if (by === "agent" && target && domain !== target) throw new DriveError(409, `This move is about ${target}. Propose ${domain} as its own move.`);
+      target = domain;
+      set("target_domain", domain);
+    } else set("target_domain", short(input.targetDomain, 255));
   }
+  // Someone may have written to the site since this was proposed, so look again before a person is asked to.
+  if (by === "agent" && m.kind === "listing" && to !== from && (to === "proposed" || to === "your_turn")) await checkOutreach(String(m.site_id), target, moveId, to === "your_turn");
+  if (input.pages !== undefined) {
+    const pages = sitePages(input.pages, String((await theSite()).domain));
+    // A person's no is kept by page, so a fix always names them.
+    if (m.kind === "fix" && !pages.length) throw new DriveError(400, "A fix names the pages it changes.");
+    if (by === "agent" && m.kind === "fix" && (from === "proposed" || from === "your_turn") && arr(m.pages).length && [...pages].sort().join(" ") !== [...arr(m.pages)].sort().join(" "))
+      throw new DriveError(409, "A person is deciding on this fix, so its pages stay as they are. Drop it and propose the right pages instead.");
+    set("pages", JSON.stringify(pages));
+  }
+  // The audit's first fix starts without pages; a person's no needs a page to be kept for.
+  if (by === "agent" && m.kind === "fix" && to === "your_turn" && from !== to && input.pages === undefined && !arr(m.pages).length)
+    throw new DriveError(400, "Say which pages this fix changes (pages) before a person decides on it.");
+  if (input.evidenceAt !== undefined) set("evidence_at", evidenceTime(input.evidenceAt) ?? new Date().toISOString());
+  // What a move touches or a new go at it is a new thing to check.
+  if (input.pages !== undefined || (input.stage !== undefined && input.stage !== "live" && input.stage !== "measured")) sets.push("cleared_at = NULL", "safe_changes = NULL", "link_counts = NULL");
   if (!sets.length) return;
   sets.push("updated_at = now()");
-  await executeQuery(`UPDATE seo_moves SET ${sets.join(", ")} WHERE id = ?`, [...params, moveId]);
+  // Only from the stage it was read in: it may have gone live, or been dropped, in the meantime.
+  const saved = await queryRows<DbRow>(`UPDATE seo_moves SET ${sets.join(", ")} WHERE id = ? AND stage = ? RETURNING id`, [...params, moveId, from]);
+  if (!saved.length) throw new DriveError(409, "This move just changed. Look at it again.");
 }
 
 /**
@@ -301,7 +387,7 @@ export async function decide(moveId: string, decision: "approved" | "not_now", b
   const stage = String(m.stage) as MoveStage;
   if (stage !== "proposed" && stage !== "your_turn") throw new DriveError(409, "This move isn't waiting for a decision.");
   const kind = `${stage === "proposed" ? "propose" : "publish"}:${m.kind}`;
-  await executeQuery("INSERT INTO seo_decisions (id, site_id, move_id, kind, decision, decided_by) VALUES (?, ?, ?, ?, ?, ?)", [id(), String(m.site_id), moveId, kind, decision, by]);
+  await executeQuery("INSERT INTO seo_decisions (id, site_id, move_id, kind, decision, decided_by, pages) VALUES (?, ?, ?, ?, ?, ?, ?::jsonb)", [id(), String(m.site_id), moveId, kind, decision, by, JSON.stringify(arr(m.pages))]);
   if (decision === "not_now") await updateMove(moveId, { stage: "dropped" }, "you");
   else await updateMove(moveId, { stage: stage === "proposed" ? "drafting" : "live" }, "you");
   if (decision === "approved" && LEARNABLE[kind]) {
@@ -321,8 +407,13 @@ export async function undoActivity(activityId: string, by: string) {
   const [a] = await queryRows<DbRow>("SELECT * FROM seo_activity WHERE id = ?", [activityId]);
   if (!a) throw new DriveError(404, "No such entry.");
   if (a.undone_at) return;
-  const undo = (typeof a.undo === "string" ? JSON.parse(a.undo) : a.undo) as { moveId?: string } | null;
-  if (undo?.moveId) {
+  const undo = (typeof a.undo === "string" ? JSON.parse(a.undo) : a.undo) as { moveId?: string; revert?: boolean } | null;
+  const [undone] = undo?.moveId ? await queryRows<DbRow>("SELECT * FROM seo_moves WHERE id = ?", [undo.moveId]) : [];
+  const live = Boolean(undo?.moveId && (undo.revert || (undone && isAutomatic(undone))));
+  if (undo?.moveId && live) {
+    // Already on the live site: the old links go back first, and then the move is dropped.
+    if (!(await askToRevert(undo.moveId, by))) throw new DriveError(409, "This page changed again since, or is already being put back. Ask the agent to restore the old link.");
+  } else if (undo?.moveId) {
     // The move may be gone (or the id was wrong when the entry was logged); still undo the entry.
     try {
       await updateMove(undo.moveId, { stage: "dropped" }, "you");
@@ -331,7 +422,8 @@ export async function undoActivity(activityId: string, by: string) {
     }
   }
   await executeQuery("UPDATE seo_activity SET undone_at = now(), updated_at = now() WHERE id = ?", [activityId]);
-  await executeQuery("INSERT INTO seo_decisions (id, site_id, kind, decision, decided_by) VALUES (?, ?, ?, 'undone', ?)", [id(), String(a.site_id), String(a.kind), by]);
+  // askToRevert already kept that answer.
+  if (!live) await executeQuery("INSERT INTO seo_decisions (id, site_id, move_id, kind, decision, decided_by, pages) VALUES (?, ?, ?, ?, 'undone', ?, ?::jsonb)", [id(), String(a.site_id), undone ? String(undone.id) : null, String(a.kind), by, JSON.stringify(undone?.kind === "fix" ? arr(undone.pages) : [])]);
   await executeQuery("UPDATE seo_rules SET status = 'dropped', updated_at = now() WHERE site_id = ? AND kind = ?", [String(a.site_id), String(a.kind)]);
 }
 
@@ -356,7 +448,10 @@ export const PUBLISH_VIA: PublishVia[] = ["github", "cms", "manual", "kylon_app"
  * change goes out as a draft of that App that a person publishes.
  */
 export async function startDriving(input: { goalTarget?: number; goalOf?: number; goalDate?: string; brandNames?: string[]; publishVia?: string; publishTarget?: string; goal?: string }, caller: string, by: Who) {
-  const sid = await siteId();
+  const site = await theSite();
+  const sid = String(site.id);
+  if (by === "agent" && site.auto_publish_fixes && ((input.publishVia != null && input.publishVia !== site.publish_via) || (input.publishTarget != null && (input.publishTarget.trim() || null) !== (site.publish_target ?? null))))
+    throw new DriveError(403, "Fixes go out without asking here, so only a person changes how the site publishes, on the Strategy page.");
   if (input.publishVia != null && !PUBLISH_VIA.includes(input.publishVia as PublishVia))
     throw new DriveError(400, `publishVia must be one of ${PUBLISH_VIA.join(", ")}.`);
   if (input.publishVia === "kylon_app" && !input.publishTarget?.trim())
