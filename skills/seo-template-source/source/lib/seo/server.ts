@@ -5,7 +5,7 @@ import { executeQuery, queryRows, type DbRow } from "@/lib/db";
 import { loadDeep } from "./deep";
 import { createMove, DriveError, loadDrive, logActivity, replacePlan, type MoveInput } from "./drive";
 import { pickFirstFix, type AuditFinding, type AuditFix } from "./first-fix";
-import { cleanDomain, isListingHost, pageSummary, isPlatform, isRecommendedProduct, listingBlocker, looksLikeRival, type Relation } from "./screen";
+import { cleanDomain, coversOthers, isListingHost, pageSummary, isPlatform, isRecommendedProduct, listingBlocker, looksLikeRival, type Relation } from "./screen";
 import type { AnswerSource, AnswerStatus, SeoAnswer, SeoState, Who } from "./types";
 
 const SCAN_API = process.env.SEO_SCAN_API_BASE ?? "https://kylon.io/api/seo-diagnosis";
@@ -461,19 +461,19 @@ async function seedDrive(x: {
   }
   // 3. The site AI cites most in answers that leave the brand out: get listed there.
   // Only a site that can list you: not a platform (YouTube, LinkedIn), not a product the answers
-  // recommend, and not a site whose own homepage says it sells what you sell. None left: no move.
+  // recommend, and one whose own homepage says it covers other businesses. None left: no move.
   const texts = x.aiAnswers.map((a) => a.markdown ?? "");
   let site: string | undefined;
   let n = 0;
-  for (const [d, count] of x.cited.slice(0, 6)) {
-    if (listingBlocker({ domain: d, answerTexts: texts })) continue;
-    const rival = isListingHost(d) || !x.category ? { rival: false } : looksLikeRival(x.category, await homepageText(d));
-    if (rival.rival) {
-      await executeQuery("UPDATE seo_competitors SET relation = 'rival', updated_at = now() WHERE site_id = ? AND domain = ? AND relation = 'unknown'", [x.siteId, d]);
-      continue;
+  const open = x.cited.slice(0, 10).filter(([d]) => !listingBlocker({ domain: d, answerTexts: texts }));
+  const pages = await Promise.all(open.map(([d]) => (isListingHost(d) ? null : homepageText(d))));
+  for (const [i, [d, count]] of open.entries()) {
+    if (isListingHost(d) || coversOthers(pages[i])) {
+      [site, n] = [d, count];
+      break;
     }
-    [site, n] = [d, count];
-    break;
+    if (looksLikeRival(x.category, pages[i]).rival)
+      await executeQuery("UPDATE seo_competitors SET relation = 'rival', updated_at = now() WHERE site_id = ? AND domain = ? AND relation = 'unknown'", [x.siteId, d]);
   }
   if (site) {
     if (await trySeed({
