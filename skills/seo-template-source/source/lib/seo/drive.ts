@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { executeQuery, queryRows, type DbRow } from "@/lib/db";
 import { askToRevert, changesAreFresh, CHECK_FIRST, isAutomatic, publishedByItself, recentChanges, sitePages, type SafeChange } from "./auto";
 import { pasteProblem } from "./first-fix";
+import { checkOutreach, outreachRows, pastOutreach } from "./outreach";
 import { cleanDomain, listingBlocker, type Relation } from "./screen";
 import { agentMayMove } from "./stages";
 import type { MoveKind, MoveStage, PublishVia, RuleProgress, SeoDrive, SeoMove, Who } from "./types";
@@ -25,7 +26,7 @@ export const LEARNABLE: Record<string, { label: string; rule: string }> = {
 };
 
 export async function loadDrive(siteId: string, site: DbRow): Promise<SeoDrive> {
-  const [moves, rules, activity, plan, decisions, activityWeek, changed] = await Promise.all([
+  const [moves, rules, activity, plan, decisions, activityWeek, changed, outreach] = await Promise.all([
     queryRows<DbRow>("SELECT * FROM seo_moves WHERE site_id = ? AND stage <> 'dropped' ORDER BY created_at", [siteId]),
     queryRows<DbRow>("SELECT * FROM seo_rules WHERE site_id = ? ORDER BY created_at DESC", [siteId]),
     // The latest, and every automatic fix still being watched, so its Undo stays in reach.
@@ -39,6 +40,7 @@ export async function loadDrive(siteId: string, site: DbRow): Promise<SeoDrive> 
     queryRows<DbRow>("SELECT kind, decision, created_at FROM seo_decisions WHERE site_id = ? ORDER BY created_at DESC LIMIT 200", [siteId]),
     queryRows<DbRow>("SELECT count(*)::int AS n FROM seo_activity WHERE site_id = ? AND created_at > now() - interval '7 days' AND undone_at IS NULL", [siteId]),
     recentChanges(siteId, 90),
+    outreachRows(siteId),
   ]);
   const ruleKinds = new Set(rules.filter((r) => r.status === "active").map((r) => String(r.kind)));
   const ruleProgress: RuleProgress[] = Object.entries(LEARNABLE)
@@ -57,7 +59,7 @@ export async function loadDrive(siteId: string, site: DbRow): Promise<SeoDrive> 
       publishVia: (site.publish_via as string) ?? null,
       publishTarget: (site.publish_target as string) ?? null,
     },
-    moves: moves.map((r) => toMove(r, changed)),
+    moves: moves.map((r) => toMove(r, changed, outreach)),
     rules: rules.map((r) => ({ id: String(r.id), kind: String(r.kind), rule: String(r.rule), learnedBy: (r.learned_by as string) ?? null, status: String(r.status), createdAt: iso(r.created_at) ?? "" })),
     ruleProgress,
     activity: activity.map((a) => ({ id: String(a.id), kind: String(a.kind), text: String(a.text), detail: (a.detail as string) ?? null, canUndo: a.undo != null && a.undone_at == null, undoneAt: iso(a.undone_at), watched: a.watched === true, createdAt: iso(a.created_at) ?? "" })),
@@ -78,7 +80,7 @@ function streak(decisions: DbRow[], kind: string) {
   return n;
 }
 
-function toMove(r: DbRow, changed: Map<string, Date>): SeoMove {
+function toMove(r: DbRow, changed: Map<string, Date>, outreach: DbRow[]): SeoMove {
   const pages = arr(r.pages);
   const seen = new Date((r.evidence_at ?? r.created_at) as string | Date).getTime();
   const waits = r.stage === "proposed" || r.stage === "your_turn";
@@ -103,6 +105,7 @@ function toMove(r: DbRow, changed: Map<string, Date>): SeoMove {
     owner: (r.owner as string) ?? null,
     lane: (r.lane as string) ?? null,
     targetDomain: (r.target_domain as string) ?? null,
+    pastOutreach: r.kind === "listing" ? pastOutreach(outreach, cleanDomain(String(r.target_domain ?? ""))) : null,
     pages,
     evidenceAt: iso(r.evidence_at),
     changedSince: since.length ? new Date(Math.max(...since)).toISOString() : null,
@@ -254,7 +257,8 @@ export async function createMove(input: MoveInput, by: Who = "agent", seed = fal
   const site = await theSite();
   const sid = String(site.id);
   if (!input.title?.trim()) throw new DriveError(400, "A move needs a title.");
-  const kind = KINDS.includes(input.kind as MoveKind) ? input.kind! : "other";
+  const kind = input.kind ?? "other";
+  if (!KINDS.includes(kind)) throw new DriveError(400, `Kind must be one of ${KINDS.join(", ")}.`);
   const stage = STAGES.includes(input.stage as MoveStage) ? input.stage! : "proposed";
   if (by === "agent" && !["proposed", "drafting", "your_turn"].includes(stage)) throw new DriveError(409, "An agent's move starts as proposed, drafting or your_turn.");
   const pages = input.pages == null ? [] : sitePages(input.pages, String(site.domain));
@@ -271,6 +275,7 @@ export async function createMove(input: MoveInput, by: Who = "agent", seed = fal
     // has already marked as a listing source. Anything else waits as a proposal.
     if (by === "agent" && stage !== "proposed" && screened.relation !== "source")
       throw new DriveError(409, `Propose ${targetDomain} first: only sites marked as a listing source can skip the ask.`);
+    if (by === "agent" && !seed) await checkOutreach(sid, targetDomain, null);
   }
   const pasteText = pasted(input.pasteText);
   const pasteWhere = short(input.pasteWhere, 500);
@@ -338,10 +343,18 @@ export async function updateMove(moveId: string, input: MoveInput, by: Who = "ag
   if (input.lane !== undefined) set("lane", short(input.lane, 64));
   if (input.pasteText !== undefined) set("paste_text", pasteText);
   if (input.pasteWhere !== undefined) set("paste_where", pasteWhere);
+  let target = cleanDomain(String(m.target_domain ?? ""));
   if (input.targetDomain !== undefined) {
-    if (m.kind === "listing") set("target_domain", (await screenListing(String(m.site_id), input.targetDomain)).domain);
-    else set("target_domain", short(input.targetDomain, 255));
+    if (m.kind === "listing") {
+      const { domain } = await screenListing(String(m.site_id), input.targetDomain);
+      // What a person was asked about, or decided on, is this site.
+      if (by === "agent" && target && domain !== target) throw new DriveError(409, `This move is about ${target}. Propose ${domain} as its own move.`);
+      target = domain;
+      set("target_domain", domain);
+    } else set("target_domain", short(input.targetDomain, 255));
   }
+  // Someone may have written to the site since this was proposed, so look again before a person is asked to.
+  if (by === "agent" && m.kind === "listing" && to !== from && (to === "proposed" || to === "your_turn")) await checkOutreach(String(m.site_id), target, moveId, to === "your_turn");
   if (input.pages !== undefined) {
     const pages = sitePages(input.pages, String((await theSite()).domain));
     // A person's no is kept by page, so a fix always names them.

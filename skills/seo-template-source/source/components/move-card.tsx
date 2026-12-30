@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useDecide, useDecideWatch } from "@/lib/seo/client";
-import type { SeoMove, SeoWatch } from "@/lib/seo/types";
+import type { PastOutreach, SeoMove, SeoWatch } from "@/lib/seo/types";
 
 export const KIND_LABEL: Record<string, string> = { page: "Page", listing: "Listing", fix: "Fix", other: "Move" };
 export const STAGE_LABEL: Record<string, string> = {
@@ -40,6 +40,23 @@ function PasteBlock({ text, where }: { text: string; where: string }) {
   );
 }
 
+const OUTCOME_LABEL: Record<string, string> = { no_reply: "No reply yet", talking: "The conversation is open", declined: "They declined", listed: "The listing is done" };
+
+/** Whether anyone wrote to this site before, so a person doesn't pitch it twice. */
+function EarlierContact({ past }: { past: PastOutreach | null }) {
+  if (past?.contactedOn)
+    return (
+      <div className="mt-1.5 rounded-md bg-yellow-50 px-2 py-1 text-xs break-words text-yellow-900">
+        Already contacted on {new Date(`${past.contactedOn}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}. {OUTCOME_LABEL[past.outcome ?? ""] ?? ""}{past.note ? `: ${past.note}` : "."}
+      </div>
+    );
+  return (
+    <div className="mt-1 text-xs break-words text-zinc-500">
+      {past?.lookedIn.length ? `No earlier contact found. Searched: ${past.lookedIn.join(", ")}.` : past ? "Couldn't check for earlier contact: there was no email or CRM to search." : "Not checked for earlier contact yet."}
+    </div>
+  );
+}
+
 /** One move waiting for a person: what, why, the evidence, and the decision buttons. */
 export function DecisionItem({ move }: { move: SeoMove }) {
   const decide = useDecide();
@@ -61,6 +78,7 @@ export function DecisionItem({ move }: { move: SeoMove }) {
           This page changed on {new Date(move.changedSince).toLocaleDateString("en-US", { month: "short", day: "numeric" })}, after this was proposed. Check it is still needed.
         </div>
       )}
+      {move.kind === "listing" && <EarlierContact past={move.pastOutreach} />}
       {(move.ask ?? move.why) && <div className="mt-1 text-xs text-zinc-500">{move.ask ?? move.why}</div>}
       {paste && <PasteBlock {...paste} />}
       <div className="mt-2 flex flex-wrap gap-2">
