@@ -65,26 +65,57 @@ const STOP = new Set([
   "a", "an", "and", "the", "for", "of", "to", "in", "on", "with", "your", "you", "our", "we", "is", "are", "by", "at", "from",
   "best", "top", "new", "all", "one", "app", "apps", "tool", "tools", "platform", "software", "online", "free", "home",
 ]);
+
+/** Words of one trade share a root: dentist, dentistry, dental; roaster, roastery; plumber, plumbing. */
+const root = (w: string) => {
+  const one = w.replace(/s$/, "");
+  const cut = one.replace(/(istry|ist|al|ery|er|ing|ic)$/, "");
+  return cut.length >= 4 ? cut : one;
+};
 const words = (s: string) =>
-  new Set(
+  new Map(
     s
       .toLowerCase()
       .replace(/[^a-z0-9\s-]/g, " ")
       .split(/[\s-]+/)
       .map((w) => w.replace(/s$/, ""))
-      .filter((w) => w.length > 1 && !STOP.has(w)),
+      .filter((w) => w.length > 1 && !STOP.has(w))
+      .map((w) => [root(w), w] as const),
   );
 
 /**
  * Whether a site's own homepage title and description say it sells what the brand's category says.
  * Two or more shared meaningful words ("ai", "agent", "team", ...) is enough to treat it as a rival
- * until a person says otherwise. Returns the shared words so the reason can be shown.
+ * until a person says otherwise. The place in a local category ("in Springfield, IL") doesn't count: every
+ * business in town shares it. Returns the shared words so the reason can be shown.
  */
 export function looksLikeRival(category: string | null | undefined, homepage: string | null | undefined) {
   if (!category || !homepage) return { rival: false, shared: [] as string[] };
-  const cat = words(category);
-  const shared = [...words(homepage)].filter((w) => cat.has(w));
+  const cat = words(category.replace(/\s(?:in|near|around|across)\s+[A-Z].*$/, ""));
+  const shared = [...words(homepage).keys()].filter((r) => cat.has(r)).map((r) => cat.get(r)!);
   return { rival: shared.length >= 2, shared };
+}
+
+/** What a site that covers other businesses calls itself. */
+const LISTS = [
+  /\b(?:directory|directories|newsletter|magazine|journal|news|roundups?|rankings|listings|marketplace)\b/i,
+  /\bguides\b|\bguide (?:to|for)\b/i,
+  /\b(?:independent|in-depth|expert|honest|unbiased|product|tool|software) (?:\w+ )?reviews\b/i,
+  /\breviews (?:and|&|&amp;) (?:ratings|rankings|comparisons|guides)\b/i,
+  /\bcompare (?:\d|(?:the )?(?:best|top)\b)/i,
+  /\bfind (?:the best|(?:a |the )?top|trusted)\b(?! (?:information|advice|ways?|fit|plans?|prices?|deals?|options?|solutions?)\b)/i,
+];
+/** What a business says to its own customers. */
+const SELLS = /\b(?:shop|order|book|schedule|call|appointments?|new patients?|free trial|get a quote|free quote|free estimate|we (?:offer|provide|specialize))\b/i;
+
+/**
+ * Whether a homepage says the site covers other businesses, so a brand can ask to be listed there.
+ * Asks for proof instead of ruling out rivals: a competitor's homepage rarely names the trade in the
+ * same words, and suggesting that a brand gets listed on a competitor is worse than suggesting
+ * nothing. A homepage that can't be read is no proof.
+ */
+export function coversOthers(homepage: string | null | undefined) {
+  return !!homepage && LISTS.some((r) => r.test(homepage)) && !SELLS.test(homepage);
 }
 
 export interface ListingCheck {
