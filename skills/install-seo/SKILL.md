@@ -29,6 +29,8 @@ If none of the three holds up, set the move to `dropped`, say so in one line and
 
 ## 3. One start card
 
+First check the listing moves the import proposed (`kind: "listing"`): the audit can't know whom the team already wrote to. Follow "Listings: check who already wrote to them" in the self-driving-seo skill, and set each one the App answers in `refused` to `dropped`. No email or CRM connected yet: save the check with an empty `lookedIn`, and the App says so on the move.
+
 Send one `ui send` card in the Room, prefilled from the import. Say they are guesses. The first fix is theirs whether or not they start.
 
 - **Goal** (text, prefilled): "Be named in N of M buyer answers by <date>" from `site.goal`.
@@ -41,7 +43,7 @@ Send one `ui send` card in the Room, prefilled from the import. Say they are gue
 ## 4. On Start
 
 1. `POST /api/start` with `{ goal, goalTarget, goalOf, goalDate, brandNames, publishVia, publishTarget }` from the card. For a Kylon App site, `publishVia: "kylon_app"` and `publishTarget` is the site's App id.
-2. Turn on the four Automations the App declares (SEO: Monday check, Monday plan, daily drive, Monday report).
+2. Check that the agent the Automations run as has the **self-driving-seo** skill: all four start with it, and without it they run with no instructions. If it is missing, install it from `skills/self-driving-seo` in KylonAI/self-driving-seo, with its `scripts` and `references`, and read it back. Only then turn on the four Automations the App declares (SEO: Monday check, Monday plan, daily drive, Monday report).
 3. Run the Monday plan once now, so the moves they approve are drafted today.
 4. If they chose Search Console now, start that connection with the connections skill.
 5. Reply in one line: the goal, the first move it will draft, and where they see it (the App's Self-driving page).

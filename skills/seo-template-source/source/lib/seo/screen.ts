@@ -22,6 +22,9 @@ export const LISTING_HOSTS = [
   "quora.com", "news.ycombinator.com", "github.com", "wikipedia.org", "medium.com", "substack.com", "forbes.com",
 ];
 
+/** Listing hosts where every page has its own author, so one contact there says nothing about the next. */
+const SHARED_HOSTS = ["reddit.com", "quora.com", "news.ycombinator.com", "github.com", "wikipedia.org", "medium.com", "substack.com", "forbes.com"];
+
 export const cleanDomain = (d: string) =>
   d.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^www\./, "");
 
@@ -30,12 +33,17 @@ export const isPlatform = (domain: string) => {
   return PLATFORM_HOSTS.some((h) => d === h || d.endsWith(`.${h}`));
 };
 
-/** The name part of a domain: "ones" for ones.com, "monday" for monday.com. */
+export const isSharedHost = (domain: string) => {
+  const d = cleanDomain(domain);
+  return SHARED_HOSTS.some((h) => d === h || d.endsWith(`.${h}`));
+};
+
 export const isListingHost = (domain: string) => {
   const d = cleanDomain(domain);
   return LISTING_HOSTS.some((h) => d === h || d.endsWith(`.${h}`));
 };
 
+/** The name part of a domain: "ones" for ones.com, "monday" for monday.com. */
 export const domainStem = (domain: string) => {
   const d = cleanDomain(domain);
   return d.split(".").slice(0, -1).join(".") || d;
@@ -94,6 +102,25 @@ export function listingBlocker(c: ListingCheck): string | null {
   if (c.relation !== "source" && !isListingHost(d) && c.answerTexts && isRecommendedProduct(d, c.answerTexts))
     return `The answers recommend ${d} as a product, so it is a competitor. Mark it as a listing source on the Strategy page if that is wrong.`;
   return null;
+}
+
+export type Outcome = "no_reply" | "talking" | "declined" | "listed";
+export const OUTCOMES: Outcome[] = ["no_reply", "talking", "declined", "listed"];
+
+/** How long each way a contact ended keeps the site from being pitched again. */
+const CONTACT: Record<Outcome, { days: number; said: string }> = {
+  no_reply: { days: 90, said: "with no reply yet" },
+  talking: { days: 90, said: "and the conversation is open" },
+  declined: { days: 365, said: "and they declined" },
+  listed: { days: Infinity, said: "and the listing is done" },
+};
+
+/** Why earlier contact rules a site out as a new listing move, or null. */
+export function contactBlocker(domain: string, c: { contactedOn: string | null; outcome: Outcome | null }, now = Date.now()): string | null {
+  if (!c.contactedOn || !c.outcome || isSharedHost(domain)) return null;
+  const { days, said } = CONTACT[c.outcome];
+  if (now - Date.parse(`${c.contactedOn}T00:00:00Z`) > days * 86400_000) return null;
+  return `${cleanDomain(domain)} was already contacted on ${c.contactedOn}, ${said}. Pick another site; anything more to say goes in that conversation.`;
 }
 
 /** The title plus the description and og:description, whatever order the attributes come in. */

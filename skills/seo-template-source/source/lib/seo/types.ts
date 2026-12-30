@@ -102,6 +102,16 @@ export interface SeoState {
 
 export type MoveKind = "page" | "listing" | "fix" | "other";
 export type MoveStage = "proposed" | "drafting" | "your_turn" | "live" | "measured" | "dropped";
+export interface PastOutreach {
+  /** The last contact, YYYY-MM-DD. Null when none was found. */
+  contactedOn: string | null;
+  outcome: "no_reply" | "talking" | "declined" | "listed" | null;
+  note: string | null;
+  /** Where the agent searched. Empty when it had nowhere to search. */
+  lookedIn: string[];
+  checkedAt: string;
+}
+
 export interface SeoMove {
   id: string;
   kind: MoveKind;
@@ -125,6 +135,8 @@ export interface SeoMove {
   lane: string | null;
   /** For a listing: the site to get listed on. */
   targetDomain: string | null;
+  /** For a listing: whether anyone contacted that site before. Null until someone looked. */
+  pastOutreach: PastOutreach | null;
   /** The site's pages it touches, as paths. */
   pages: string[];
   evidenceAt: string | null;
