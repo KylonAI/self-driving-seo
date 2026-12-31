@@ -274,7 +274,7 @@ export interface SiteHistory { readFrom?: unknown; since?: unknown }
 export function historyGap(history: SiteHistory | null | undefined, publishVia: string | null, now: number): string | null {
   const place = HISTORY_NAMES[publishVia ?? ""];
   if (!place) return "The site is published by hand, so there is no change history to read.";
-  if (!history) return `The sitemap's dates can be out of date. The change history of the site's ${place} has to be read too.`;
+  if (!history) return `The sitemap's dates can be out of date, and the change history of the site's ${place} wasn't read back ${HISTORY_DAYS} days.`;
   if (history.readFrom !== publishVia) return `The change history that was read isn't from the site's ${place}, where it is published.`;
   const since = typeof history.since === "string" ? Date.parse(history.since) : NaN;
   // A day of slack: "14 days ago" as a date reads differently in each time zone.

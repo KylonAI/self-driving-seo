@@ -205,7 +205,7 @@ test("only the site's own change history lets a fix go out without asking", () =
   // Fourteen days ago where it is already tomorrow.
   assert.equal(historyGap(read("cms", "2026-12-17"), "cms", now), null);
   assert.match(historyGap(undefined, "github", now)!, /sitemap's dates can be out of date/);
-  assert.match(historyGap(null, "cms", now)!, /CMS has to be read too/);
+  assert.match(historyGap(null, "cms", now)!, /CMS wasn't read back 14 days/);
   assert.match(historyGap(read("sitemap", "2026-12-01"), "github", now)!, /isn't from the site's GitHub repository/);
   assert.match(historyGap(read("github", "2026-12-01"), "kylon_app", now)!, /isn't from the site's Kylon App/);
   for (const since of ["2026-12-20", "2027-01-05", "", "soon", null, undefined, 14]) assert.match(historyGap(read("github", since), "github", now)!, /back 14 days/);
