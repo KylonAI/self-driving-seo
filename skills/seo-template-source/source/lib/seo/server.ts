@@ -294,7 +294,8 @@ export async function updateStrategy(input: {
     if (by !== "you") throw new ImportError(403, "Only a person changes how the site publishes here.");
     if (!PUBLISH_VIA.includes(input.publishVia as PublishVia)) throw new ImportError(400, `publishVia must be one of ${PUBLISH_VIA.join(", ")}.`);
     if (input.publishVia === "kylon_app" && !site.publish_target) throw new ImportError(400, "Publishing through a Kylon App needs the App's id. Ask the agent to set it first.");
-    await executeQuery("UPDATE seo_sites SET publish_via = ?, updated_at = now() WHERE id = ?", [input.publishVia, String(site.id)]);
+    // The change history that was read belongs to the old place.
+    await executeQuery("UPDATE seo_sites SET changes_reliable = changes_reliable AND publish_via IS NOT DISTINCT FROM ?::text, publish_via = ?, updated_at = now() WHERE id = ?", [input.publishVia, input.publishVia, String(site.id)]);
   }
   if (input.category !== undefined) await executeQuery("UPDATE seo_sites SET category = ?, updated_at = now() WHERE id = ?", [input.category.trim().slice(0, 300) || null, String(site.id)]);
 }

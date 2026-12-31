@@ -4,9 +4,10 @@ robots.txt, standard library only.
 
   python3 recent_changes.py --site example.com > site-changes.json
 
-The output is the body for the Self-driving SEO App's POST /api/site-changes. "reliable" is false
-when the sitemap can't show every recent change: no dates, some pages without one, or one date
-stamped on most pages at every build. Add the site's own change history to "changes" either way.
+The output is the body for the Self-driving SEO App's POST /api/site-changes. "reliable" is always
+false: a sitemap can carry an old date for a page that changed yesterday. "note" says what else is
+wrong with the dates: none, some pages without one, or one date stamped on most pages at every
+build. Read the site's own change history too and add it, as references/automatic-fixes.md says.
 """
 import argparse
 import json
@@ -66,7 +67,7 @@ def recent(lastmod, complete, days, now):
     if len(changes) > MAX_CHANGES:
         notes.append(f"Only the newest {MAX_CHANGES} of {len(changes)} changes are listed")
         changes = changes[:MAX_CHANGES]
-    return {"changes": changes, "reliable": not notes, "note": ". ".join(notes) + "." if notes else None}
+    return {"changes": changes, "reliable": False, "note": ". ".join(notes) + "." if notes else None}
 
 
 def main(argv=None):

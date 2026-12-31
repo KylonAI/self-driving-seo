@@ -20,26 +20,24 @@ def recent(dates, complete=True, days=7):
 class RecentChangesTest(unittest.TestCase):
     def test_lists_pages_changed_in_the_window(self):
         got = recent({"https://a.test/": "2026-12-14T10:00:00+08:00", "https://a.test/b": "2026-12-09T08:00:00.123Z", "https://a.test/c": "2026-11-01"})
-        self.assertTrue(got["reliable"])
         self.assertIsNone(got["note"])
+        self.assertFalse(got["reliable"], "a sitemap alone never vouches for every change")
         self.assertEqual([(c["page"], c["changedAt"]) for c in got["changes"]], [("https://a.test/", "2026-12-14T02:00:00Z"), ("https://a.test/b", "2026-12-09T08:00:00Z")])
 
     def test_a_bare_date_is_the_start_of_that_day_on_every_run(self):
         got = recent({"https://a.test/x": "2026-12-14", "https://a.test/y": "2026-12-15"})
         self.assertEqual([c["changedAt"] for c in got["changes"]], ["2026-12-15T00:00:00Z", "2026-12-14T00:00:00Z"])
 
-    def test_missing_or_broken_dates_are_not_reliable(self):
+    def test_missing_or_broken_dates_are_named(self):
         for bad in (None, "", "yesterday", "2026-12", "2027-03-01", "0001-01-01T00:00:00+08:00"):
             got = recent({"https://a.test/": "2026-12-01", "https://a.test/b": bad})
-            self.assertFalse(got["reliable"], bad)
-            self.assertIn("1 of 2 pages", got["note"])
-        self.assertFalse(recent({})["reliable"])
-        self.assertFalse(recent({"https://a.test/": "2026-12-01"}, complete=False)["reliable"])
+            self.assertIn("1 of 2 pages", got["note"], bad)
+        self.assertIn("no sitemap", recent({})["note"])
+        self.assertIn("could not be read", recent({"https://a.test/": "2026-12-01"}, complete=False)["note"])
 
     def test_a_build_date_on_most_pages_is_not_a_change(self):
         pages = {f"https://a.test/{n}": "2026-12-15T08:00:00Z" for n in range(8)}
         got = recent({**pages, "https://a.test/real": "2026-12-13T08:00:00Z"})
-        self.assertFalse(got["reliable"])
         self.assertIn("build date", got["note"])
         self.assertEqual([c["page"] for c in got["changes"]], ["https://a.test/real"])
 
@@ -59,10 +57,10 @@ class RecentChangesTest(unittest.TestCase):
             "/s1.xml": (200, f"<urlset {ns}><url><loc>HOST/a</loc><lastmod>{today}</lastmod></url><url><loc>HOST/</loc><lastmod>2020-01-01</lastmod></url></urlset>", None),
         }
         code, got = self.run_on(site)
-        self.assertEqual((code, got["reliable"], [c["page"] for c in got["changes"]]), (0, True, ["/a"]))
+        self.assertEqual((code, got["note"], [c["page"] for c in got["changes"]]), (0, None, ["/a"]))
         site["/index.xml"] = (200, site["/index.xml"][1].replace("</sitemapindex>", "<sitemap><loc>HOST/missing.xml</loc></sitemap></sitemapindex>"), None)
         code, got = self.run_on(site)
-        self.assertFalse(got["reliable"])
+        self.assertIn("could not be read", got["note"])
 
     def test_a_site_that_does_not_answer_is_an_error_not_no_changes(self):
         with contextlib.redirect_stderr(io.StringIO()):

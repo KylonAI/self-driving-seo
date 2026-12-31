@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { executeQuery, queryRows, transaction, type DbRow, type Tx } from "@/lib/db";
 import { DriveError } from "./drive";
 import { readPage, trailOf } from "./fetch";
-import { judgeWatch, linksOn, onlyLinksDiffer, onSite, pagePath, redirectBlocker, type LinkChange, type LinkSwap, type TrafficDay } from "./safe";
+import { historyGap, judgeWatch, linksOn, onlyLinksDiffer, onSite, pagePath, redirectBlocker, type LinkChange, type LinkSwap, type SiteHistory, type TrafficDay } from "./safe";
 
 const id = () => randomUUID().replace(/-/g, "").slice(0, 16);
 const json = <T>(v: unknown, fallback: T): T => (v == null ? fallback : typeof v === "string" ? (JSON.parse(v) as T) : (v as T));
@@ -70,12 +70,18 @@ export function sitePages(pages: unknown, domain: string, max = 100): string[] {
   }))];
 }
 
-/** Agent: what changed on the site lately. Remembered, so work isn't proposed from an old reading of a page. */
-export async function saveSiteChanges(input: { changes?: { page?: string; changedAt?: string; source?: string; summary?: string }[]; reliable?: boolean; note?: string }) {
+/**
+ * Agent: what changed on the site lately. Remembered, so work isn't proposed from an old reading of a page.
+ * It only lets fixes go out without asking when the site's own change history was read, not just its sitemap.
+ */
+export async function saveSiteChanges(input: { changes?: { page?: string; changedAt?: string; source?: string; summary?: string }[]; reliable?: boolean; siteHistory?: SiteHistory | null; note?: string }) {
   const site = await theSite();
   if (!Array.isArray(input.changes)) throw new DriveError(400, "Send changes: [{ page, changedAt, source, summary? }]. An empty list means nothing changed.");
   if (input.changes.length > 2000) throw new DriveError(400, "Up to 2000 changes at a time.");
   if (typeof input.reliable !== "boolean") throw new DriveError(400, "Say whether this covers every recent change: reliable true or false.");
+  const gap = historyGap(input.siteHistory, (site.publish_via as string) ?? null, Date.now());
+  const reliable = input.reliable && !gap;
+  const note = [gap, str(input.note, 1000)].filter(Boolean).join(" ") || null;
   const rows = new Map<string, object>();
   for (const c of input.changes) {
     const page = pagePath(String(c?.page ?? ""), String(site.domain));
@@ -92,8 +98,8 @@ export async function saveSiteChanges(input: { changes?: { page?: string; change
     [String(site.id), JSON.stringify([...rows.values()])],
   );
   await executeQuery("DELETE FROM seo_site_changes WHERE site_id = ? AND changed_at < now() - interval '90 days'", [String(site.id)]);
-  await executeQuery("UPDATE seo_sites SET changes_checked_at = now(), changes_reliable = ?, changes_note = ?, updated_at = now() WHERE id = ?", [input.reliable, str(input.note, 1000), String(site.id)]);
-  return { saved: rows.size };
+  await executeQuery("UPDATE seo_sites SET changes_checked_at = now(), changes_reliable = ?, changes_note = ?, updated_at = now() WHERE id = ?", [reliable, note, String(site.id)]);
+  return { saved: rows.size, reliable, note };
 }
 
 /** Why this site can't publish by itself right now, or null. */
@@ -119,7 +125,7 @@ export async function clearForPublishing(moveId: string, input: { changes?: Part
   if (m.kind !== "fix") throw new DriveError(409, "Only a fix can go out without asking. A person publishes pages, wording and listings.");
   if (m.stage !== "proposed" && m.stage !== "drafting") throw new DriveError(409, "Only a proposed fix or one being drafted can be cleared.");
   if (!changesAreFresh(site)) throw new DriveError(409, CHECK_FIRST);
-  if (!site.changes_reliable) throw new DriveError(409, "The last check couldn't see every recent change on the site, so a person publishes this one.");
+  if (!site.changes_reliable) throw new DriveError(409, "The last check couldn't see every recent change on the site, so a person publishes this one." + (site.changes_note ? ` ${site.changes_note}` : ""));
 
   if (!Array.isArray(input.changes) || !input.changes.length) throw new DriveError(400, "Send changes: [{ page, before, after }].");
   if (input.changes.length > 100) throw new DriveError(400, "Up to 100 changes in one fix.");
