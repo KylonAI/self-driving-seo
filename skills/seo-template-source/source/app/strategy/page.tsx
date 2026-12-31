@@ -73,7 +73,7 @@ export default function Strategy() {
             </p>
             <p className="mt-1 text-sm text-zinc-500">Each page is watched for 7 days. You are asked only if its search traffic drops by 25% or more, beyond its usual ups and downs, or the page breaks. You can undo any of them.</p>
             {s.site.autoPublishFixes && (s.drive.goal.publishVia == null || s.drive.goal.publishVia === "manual") && <p className="mt-1 text-sm text-red-700">Your site is published by hand, so every fix still waits for you.</p>}
-            {s.site.autoPublishFixes && s.site.changesCheckedAt && !s.site.changesReliable && <p className="mt-1 text-sm text-red-700">The agent can&apos;t see every recent change on your site, so fixes still wait for you.{s.site.changesNote ? ` ${s.site.changesNote}` : ""}</p>}
+            {s.site.autoPublishFixes && s.drive.goal.publishVia != null && s.drive.goal.publishVia !== "manual" && s.site.changesCheckedAt && !s.site.changesReliable && <p className="mt-1 text-sm text-red-700">The agent can&apos;t see every recent change on your site, so fixes still wait for you.{s.site.changesNote ? ` ${s.site.changesNote}` : ""}</p>}
           </Box>
           <Box title="Cost cap">
             <div className="text-sm"><EditableText label="Cost cap" value={`$${s.site.runCapUsd.toFixed(2)} a run`} placeholder="Set a cap" onSave={(v) => { const cap = Number(v.replace(/[^0-9.]/g, "")); if (v.trim() && Number.isFinite(cap)) update.mutate({ runCapUsd: cap }); }} /></div>

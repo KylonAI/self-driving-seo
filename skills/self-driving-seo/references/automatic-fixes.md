@@ -6,9 +6,9 @@ The daily drive works in this order. Steps 1 to 3 run even when the setting is o
 
 ## 1. Record what changed on the site
 
-1. `python3 scripts/recent_changes.py --site <domain> > site-changes.json` reads the dates in the sitemap.
-2. Add the site's own change history for the last 14 days when you can reach it: merged pull requests or commits on the live branch, the CMS's update times, or the Kylon App's published versions. Name each page a change touched, with `source` and a short `summary`. A change to a shared template or menu touches every page that uses it.
-3. `POST /api/site-changes` with both. Set `reliable` to `true` only when the script said so, or when the site's own history covers every publish in those 14 days. If you aren't sure, leave it `false`: work can still be proposed, but no fix goes out by itself.
+1. `python3 scripts/recent_changes.py --site <domain> > site-changes.json` reads the dates in the sitemap. They can be out of date, so they never let a fix go out by themselves.
+2. Read the change history of the place the site is published from (`publishVia`), back at least 14 days: merged pull requests or commits on the live branch, the CMS's update times, or the Kylon App's published versions. Use the day a change went live, which can be later than the day it was written, and check that a copy of the repository isn't cut short. Name each page a change touched, with `source` and a short `summary`. A change to a shared template or menu touches every page that uses it.
+3. `POST /api/site-changes` with both. Once you have read that history, add `"siteHistory": { "readFrom": "github", "since": "<the day you read back to>" }`, with `readFrom` the same as `publishVia`, and set `reliable` to `true` if it covers every publish since then. If some pages also change from somewhere else, such as a product feed, read that too. If you couldn't read the history or aren't sure, send no `siteHistory` and leave `reliable` `false`: work can still be proposed, but no fix goes out by itself.
 4. If the command fails and there is no other history, send nothing. An unread site isn't an unchanged one.
 
 The Monday plan does this too, before it proposes anything. The App refuses a page or fix move without a check from the last 36 hours, and refuses one for a page that changed after you read it. Then read the page again; propose it only if it is still needed, with `evidenceAt` set to when you read it.

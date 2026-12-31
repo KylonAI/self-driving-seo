@@ -463,12 +463,13 @@ export async function startDriving(input: { goalTarget?: number; goalOf?: number
        goal_target = COALESCE(?::int, goal_target), goal_of = COALESCE(?::int, goal_of), goal_date = COALESCE(?::date, goal_date),
        goal = COALESCE(?::text, goal), goal_by = CASE WHEN ?::text IS NULL THEN goal_by ELSE ?::text END,
        brand_by = CASE WHEN ?::jsonb IS NULL THEN brand_by ELSE ?::text END, brand_names = COALESCE(?::jsonb, brand_names), publish_via = COALESCE(?::text, publish_via),
+       changes_reliable = changes_reliable AND publish_via IS NOT DISTINCT FROM COALESCE(?::text, publish_via),
        started_at = COALESCE(started_at, now()), updated_at = now()
      WHERE id = ?::text`,
     [
       input.goalTarget ?? null, input.goalOf ?? null, input.goalDate ?? null,
       input.goal ?? null, input.goal ?? null, by,
-      brands, by, brands, input.publishVia ?? null, sid,
+      brands, by, brands, input.publishVia ?? null, input.publishVia ?? null, sid,
     ],
   );
   // Only a person's start counts as a decision; an agent's is something done by itself.

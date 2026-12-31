@@ -260,3 +260,24 @@ export function judgeWatch(x: { publishedAt: string; days: number; now: string; 
   if (lower.length) return { status: "done", note: `${lower.map((k) => `${sum[k]} ${k}, usually ${Math.round(usual[k])}`).join("; ")} over ${n} days: lower, but within the usual ups and downs of a page this small.` };
   return { status: "done", note: `No drop over ${n} days: ${compared.map((k) => `${sum[k]} ${k}, usually ${Math.round(usual[k])}`).join("; ")}.` };
 }
+
+/** How far back the site's own change history has to be read before a fix goes out without asking. */
+const HISTORY_DAYS = 14;
+const HISTORY_NAMES: Record<string, string> = { github: "GitHub repository", cms: "CMS", kylon_app: "Kylon App" };
+
+export interface SiteHistory { readFrom?: unknown; since?: unknown }
+
+/**
+ * Why the check can't vouch for every recent change, or null. A sitemap can carry an old date for a
+ * page that changed yesterday, so only the history of the place the site is published from counts.
+ */
+export function historyGap(history: SiteHistory | null | undefined, publishVia: string | null, now: number): string | null {
+  const place = HISTORY_NAMES[publishVia ?? ""];
+  if (!place) return "The site is published by hand, so there is no change history to read.";
+  if (!history) return `The sitemap's dates can be out of date. The change history of the site's ${place} has to be read too.`;
+  if (history.readFrom !== publishVia) return `The change history that was read isn't from the site's ${place}, where it is published.`;
+  const since = typeof history.since === "string" ? Date.parse(history.since) : NaN;
+  // A day of slack: "14 days ago" as a date reads differently in each time zone.
+  if (Number.isNaN(since) || now - since < (HISTORY_DAYS - 1) * 86_400_000) return `The site's change history has to be read back ${HISTORY_DAYS} days.`;
+  return null;
+}

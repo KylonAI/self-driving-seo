@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { trailOf } from "./fetch";
-import { judgeWatch, linksOn, onlyLinksDiffer, pacificDay, pagePath, redirectBlocker, type Hop, type TrafficDay } from "./safe";
+import { historyGap, judgeWatch, linksOn, onlyLinksDiffer, pacificDay, pagePath, redirectBlocker, type Hop, type TrafficDay } from "./safe";
 
 const refused = (before: string, after: string) => assert.equal(onlyLinksDiffer(before, after).ok, false, `${before} => ${after}`);
 const allowed = (before: string, after: string, swaps: [string, string][]) => assert.deepEqual(onlyLinksDiffer(before, after), { ok: true, swaps: swaps.map(([from, to]) => ({ from, to })) });
@@ -195,4 +195,19 @@ test("once a person keeps a change, a drop no longer asks", () => {
 test("days follow Pacific time", () => {
   assert.equal(pacificDay("2026-12-02T07:00:00Z"), "2026-12-01");
   assert.equal(pacificDay("2026-12-02T09:00:00Z"), "2026-12-02");
+});
+
+test("only the site's own change history lets a fix go out without asking", () => {
+  const now = Date.parse("2026-12-30T18:00:00Z");
+  const read = (readFrom: unknown, since: unknown) => ({ readFrom, since });
+  assert.equal(historyGap(read("github", "2026-12-16"), "github", now), null);
+  assert.equal(historyGap(read("kylon_app", "2026-12-16T18:00:00Z"), "kylon_app", now), null);
+  // Fourteen days ago where it is already tomorrow.
+  assert.equal(historyGap(read("cms", "2026-12-17"), "cms", now), null);
+  assert.match(historyGap(undefined, "github", now)!, /sitemap's dates can be out of date/);
+  assert.match(historyGap(null, "cms", now)!, /CMS has to be read too/);
+  assert.match(historyGap(read("sitemap", "2026-12-01"), "github", now)!, /isn't from the site's GitHub repository/);
+  assert.match(historyGap(read("github", "2026-12-01"), "kylon_app", now)!, /isn't from the site's Kylon App/);
+  for (const since of ["2026-12-20", "2027-01-05", "", "soon", null, undefined, 14]) assert.match(historyGap(read("github", since), "github", now)!, /back 14 days/);
+  for (const via of ["manual", null]) assert.ok(historyGap(read(via, "2026-12-01"), via, now));
 });
